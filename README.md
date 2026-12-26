@@ -25,6 +25,12 @@ project.
 
 ## Quick start
 
+> **Cloning this repository?** The imaging data is not redistributable (NIAID
+> Data Use Agreement) and the 612 MB of checkpoints is not in git. Steps 1–2
+> need the data; step 3 onward regenerates every result, and the seeds are
+> fixed so the numbers land exactly as documented. `scripts/verify_guarantees.py`
+> and `scripts/demo_aggregation.py` run on a bare clone with no data at all.
+
 ```bash
 pip install -r requirements.txt
 

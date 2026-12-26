@@ -3,7 +3,9 @@
 # Data Use Agreement with NIAID, and the caches are tens of gigabytes besides.
 # docs/01-data-pipeline.md says how to obtain and rebuild all of it.
 # ---------------------------------------------------------------------------
-data/
+# Leading slash matters: a bare `data/` also matches src/data/, which silently
+# excluded the entire data-pipeline package from the first push.
+/data/
 *.npy
 *.zip
 *.dcm

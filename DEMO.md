@@ -42,6 +42,11 @@ holds post-CLAHE 224 × 224 arrays the thresholds were not calibrated for.
 
 ### 1.4 The model, on cases it has never seen
 
+> **From a fresh clone this needs a trained model first.** Checkpoints are 612 MB
+> in total and are not in the repository; run §1.5 once to produce
+> `results/within_shenzhen/centralised.pt`, which takes about 7 minutes. The
+> eight demo images *are* in the repository, so nothing else is needed.
+
 ```bash
 python scripts/demo_predict.py
 ```
