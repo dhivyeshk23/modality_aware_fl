@@ -1,0 +1,121 @@
+{
+  "test_source": "montgomery",
+  "within_source": true,
+  "tb_modalities": [
+    "cxr",
+    "ct"
+  ],
+  "n_test": 42,
+  "runs": {
+    "centralised": {
+      "checkpoint": "centralised.pt",
+      "val_auc": 0.9722222222222222,
+      "test_auc": 0.8796296296296295,
+      "per_source_auc": {
+        "montgomery": 0.8796296296296295
+      },
+      "threshold": 0.6490391492843628,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.6490391492843628,
+        "sensitivity": 0.7222222222222222,
+        "specificity": 0.8333333333333334,
+        "ppv": 0.7647058823529411,
+        "npv": 0.8,
+        "accuracy": 0.7857142857142857,
+        "youden": 0.5555555555555556,
+        "n_positive": 18,
+        "n_negative": 24,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.8333333333333334,
+        "specificity": 0.6666666666666666,
+        "ppv": 0.6521739130434783,
+        "npv": 0.8421052631578947,
+        "accuracy": 0.7380952380952381,
+        "youden": 0.5,
+        "n_positive": 18,
+        "n_negative": 24,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": NaN,
+        "chance": NaN,
+        "n_sources": 1,
+        "n": 75,
+        "verdict": "single source"
+      },
+      "site_adapted": {
+        "0.10": {
+          "assumed_prevalence": 0.1,
+          "threshold": 0.9323610067367554,
+          "flagged_fraction": 0.11904761904761904,
+          "sensitivity": 0.2777777777777778,
+          "specificity": 1.0,
+          "ppv": 1.0,
+          "npv": 0.6486486486486487,
+          "accuracy": 0.6904761904761905,
+          "youden": 0.2777777777777777,
+          "n_positive": 18,
+          "n_negative": 24,
+          "meets_who": false
+        },
+        "0.20": {
+          "assumed_prevalence": 0.2,
+          "threshold": 0.8379104733467102,
+          "flagged_fraction": 0.21428571428571427,
+          "sensitivity": 0.5,
+          "specificity": 1.0,
+          "ppv": 1.0,
+          "npv": 0.7272727272727273,
+          "accuracy": 0.7857142857142857,
+          "youden": 0.5,
+          "n_positive": 18,
+          "n_negative": 24,
+          "meets_who": false
+        },
+        "0.30": {
+          "assumed_prevalence": 0.3,
+          "threshold": 0.8110622584819793,
+          "flagged_fraction": 0.30952380952380953,
+          "sensitivity": 0.6111111111111112,
+          "specificity": 0.9166666666666666,
+          "ppv": 0.8461538461538461,
+          "npv": 0.7586206896551724,
+          "accuracy": 0.7857142857142857,
+          "youden": 0.5277777777777777,
+          "n_positive": 18,
+          "n_negative": 24,
+          "meets_who": false
+        },
+        "0.50": {
+          "assumed_prevalence": 0.5,
+          "threshold": 0.5628602504730225,
+          "flagged_fraction": 0.5,
+          "sensitivity": 0.8333333333333334,
+          "specificity": 0.75,
+          "ppv": 0.7142857142857143,
+          "npv": 0.8571428571428571,
+          "accuracy": 0.7857142857142857,
+          "youden": 0.5833333333333335,
+          "n_positive": 18,
+          "n_negative": 24,
+          "meets_who": false
+        }
+      }
+    }
+  },
+  "attention_audit": {
+    "checkpoint": "centralised",
+    "n": 42,
+    "border_mass_mean": 0.25466141670376974,
+    "border_mass_median": 0.2879304515483143,
+    "ratio_mean": 0.6205269640893722,
+    "fraction_border_favouring": 0.07142857142857142
+  },
+  "figures": [
+    "results\\within_montgomery\\figures\\fig_per_source.png"
+  ]
+}

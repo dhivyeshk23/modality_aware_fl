@@ -1,0 +1,146 @@
+{
+  "test_source": "montgomery",
+  "tb_modalities": [
+    "cxr",
+    "ct"
+  ],
+  "n_test": 138,
+  "runs": {
+    "centralised": {
+      "checkpoint": "centralised.pt",
+      "val_auc": 0.9997453945417747,
+      "test_auc": 0.7607758620689655,
+      "per_source_auc": {
+        "montgomery": 0.7607758620689655
+      },
+      "threshold": 0.9974707365036011,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9974707365036011,
+        "sensitivity": 0.0,
+        "specificity": 1.0,
+        "ppv": NaN,
+        "npv": 0.5797101449275363,
+        "accuracy": 0.5797101449275363,
+        "youden": 0.0,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.05172413793103448,
+        "specificity": 1.0,
+        "ppv": 1.0,
+        "npv": 0.5925925925925926,
+        "accuracy": 0.6014492753623188,
+        "youden": 0.051724137931034475,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.8086666666666666,
+        "chance": 0.4126666666666667,
+        "n_sources": 13,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      }
+    },
+    "federated_fedavg": {
+      "checkpoint": "federated_fedavg.pt",
+      "val_auc": 0.998868778280543,
+      "test_auc": 0.8051724137931034,
+      "per_source_auc": {
+        "montgomery": 0.8051724137931034
+      },
+      "threshold": 0.9902580976486206,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9902580976486206,
+        "sensitivity": 0.034482758620689655,
+        "specificity": 1.0,
+        "ppv": 1.0,
+        "npv": 0.5882352941176471,
+        "accuracy": 0.5942028985507246,
+        "youden": 0.034482758620689724,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.06896551724137931,
+        "specificity": 1.0,
+        "ppv": 1.0,
+        "npv": 0.5970149253731343,
+        "accuracy": 0.6086956521739131,
+        "youden": 0.06896551724137923,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.7686666666666666,
+        "chance": 0.4126666666666667,
+        "n_sources": 13,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      }
+    },
+    "federated_modality_aware": {
+      "checkpoint": "federated_modality_aware.pt",
+      "val_auc": 0.9987527555400859,
+      "test_auc": 0.8254310344827586,
+      "per_source_auc": {
+        "montgomery": 0.8254310344827586
+      },
+      "threshold": 0.9983139038085938,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9983139038085938,
+        "sensitivity": 0.0,
+        "specificity": 1.0,
+        "ppv": NaN,
+        "npv": 0.5797101449275363,
+        "accuracy": 0.5797101449275363,
+        "youden": 0.0,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.10344827586206896,
+        "specificity": 1.0,
+        "ppv": 1.0,
+        "npv": 0.6060606060606061,
+        "accuracy": 0.6231884057971014,
+        "youden": 0.10344827586206895,
+        "n_positive": 58,
+        "n_negative": 80,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.7733333333333334,
+        "chance": 0.4126666666666667,
+        "n_sources": 13,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      }
+    }
+  },
+  "attention_audit": {
+    "checkpoint": "federated_modality_aware",
+    "n": 120,
+    "border_mass_mean": 0.4695522897463727,
+    "border_mass_median": 0.5076882155657856,
+    "ratio_mean": 1.1441460611069347,
+    "fraction_border_favouring": 0.6083333333333333
+  },
+  "figures": [
+    "results\\fold_montgomery\\figures\\fig_convergence.png",
+    "results\\fold_montgomery\\figures\\fig_per_source.png",
+    "results\\fold_montgomery\\figures\\fig_missing_modality.png"
+  ]
+}

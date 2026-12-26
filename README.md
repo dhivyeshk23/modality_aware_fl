@@ -1,0 +1,130 @@
+# Heterogeneous Multimodal Federated Learning for Explainable and Resource-Aware Tuberculosis Screening
+
+CXR + CT + clinical + genomic data, trained across simulated hospital clients
+with a modality-aware aggregation rule, explained per role, and served through
+a screening portal.
+
+---
+
+## Read these in order
+
+| Document | What it covers |
+|---|---|
+| [PLAN.md](PLAN.md) | The 8-day plan and the design decisions behind it |
+| [docs/01-data-pipeline.md](docs/01-data-pipeline.md) | Sources, download sizing, conversion, the quality gate, and the critical data limitation |
+| [docs/02-architecture.md](docs/02-architecture.md) | Two-head design, gated fusion, modality-aware aggregation |
+| [docs/03-experiments.md](docs/03-experiments.md) | Results, calibration, and the bias audit |
+| [docs/04-explainability-and-portal.md](docs/04-explainability-and-portal.md) | Grad-CAM, SHAP, role-adaptive output, the portal |
+| [DEMO.md](DEMO.md) | how to verify everything works, and how to present it |
+
+If you read only one thing, read **§1.6** (source confounding) and **§3**
+(what the bias audit found). They are what qualify every number in this
+project.
+
+---
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+
+# 1. verify and convert the archives (one part at a time, ~3 GB scratch peak)
+python -m src.data.fetch_tbportals verify  --archives data/raw/tbportals/datasets-zipped/cxr
+python -m src.data.fetch_tbportals process --archives data/raw/tbportals/datasets-zipped/cxr \
+    --kind cxr --out data/processed/cxr --interim data/interim/unpack --parts 1-6
+
+# 2. build the patient-level manifest
+python -m src.data.manifest
+
+# 3. run both folds of site-level cross-validation
+python -m src.run_experiments --test-source montgomery --out results/fold_montgomery
+python -m src.run_experiments --test-source shenzhen   --out results/fold_shenzhen
+
+# 4. the decisive control: train and test inside one hospital
+python -m src.run_experiments --within-source --test-source shenzhen \
+    --epochs 25 --batch-size 24 --skip modality_aware fedavg sweep \
+    --out results/within_shenzhen
+
+# 5. calibration, bias audit, attention audit and figures
+python -m src.eval.report --results results/within_shenzhen --test-source shenzhen --within-source
+python -m src.eval.ct_contribution --results results/aug2_shenzhen --test-source shenzhen
+python -m src.eval.iqa_validation --cxr-dir <dir-of-dicoms> --n 300
+
+# 6. verify before presenting (see DEMO.md)
+python scripts/verify_guarantees.py      # structural claims, must all PASS
+python scripts/demo_predict.py           # 7/8 on held-out cases
+python scripts/demo_aggregation.py       # why FedAvg fails, in isolation
+
+# 7. serve
+streamlit run app/portal.py --server.address localhost
+```
+
+---
+
+## What is actually novel here
+
+**Modality-aware aggregation.** Plain FedAvg averages every client's copy of
+every encoder, weighted by patient count. In this data Ukraine has 6,508 CXR
+patients and **two** CT scans, so Ukraine's untrained CT encoder outvotes
+Belarus's trained one and destroys 84 % of the learned CT signal per round.
+Aggregating each modality only across the clients that hold it fixes this.
+See §2.5.
+
+**The heterogeneity is real, not simulated.** CT exists only for Belarus and
+Romania. Resistance prevalence runs from 0 % sensitive in Azerbaijan to 66 % in
+Georgia. The missing-modality mechanism solves a problem the data has.
+
+**A structural guarantee, not a trained one.** Genomic data in TB Portals is
+*M. tuberculosis* isolate sequencing — it exists only for positives, so it
+leaks the TB label perfectly. The TB head is wired so genomics cannot reach it:
+scrambling those features moves the TB logits by exactly 0.0. §2.2.
+
+---
+
+## Headline result
+
+A model trained and tested **inside one collection** — Shenzhen, where every
+image comes from one hospital on one scanner, so provenance carries no
+information about the label — reaches:
+
+| | |
+|---|---|
+| Test AUC | **0.9176** (validation 0.9152, n = 199) |
+| Operating point | **sensitivity 0.901 · specificity 0.806**, threshold chosen on validation |
+| WHO triage target (≥ 90 % / ≥ 70 %) | **met** |
+| Grad-CAM attention | ratio 0.656 — favours lung fields over image margins |
+
+This is the number that answers "does it detect tuberculosis". It does.
+
+Across *unseen* sites the same architecture reaches 0.70–0.82 AUC. The gap is
+the cost of domain transfer, and it is the honest limitation of the work.
+
+---
+
+## What to be sceptical of
+
+The ranking carries real signal everywhere. Two things do not transfer, and are
+reported as found rather than smoothed over:
+
+- **Probability scale does not transfer between sites.** A threshold chosen for
+  90 % sensitivity on validation gives ~0 % sensitivity on an unseen site.
+  §3.5 reports a rank-based alternative that does work.
+- **The cross-site representation encodes which dataset a case came from**, at
+  0.78–0.80 accuracy against 0.41–0.47 chance. The within-source control above
+  shows this is domain shift rather than the model being a dataset detector —
+  but it bounds how far the cross-site numbers can be trusted.
+
+Both follow from §1.6: TB Portals has no negative arm, so positives and
+negatives necessarily come from different institutions.
+
+Two more, both stated plainly because they qualify the project's title:
+
+- **The CT branch carries no detectable signal on this corpus.** Only 2.3 % of
+  patients have a CT volume, no held-out test patient has one, and masking CT
+  out changes resistance AUC by 0.000. The branch is correctly wired, gated,
+  aggregated and measured — and honestly reported as contributing nothing at
+  this sample size. §3.4b.
+- **Federation costs the drug-resistance head about 0.19 AUC** (0.88 → 0.68),
+  because resistance prevalence runs from 0 % to 66 % sensitive across
+  countries. Modality-aware aggregation does not help there — it fixes modality
+  skew, not label skew. §3.4.

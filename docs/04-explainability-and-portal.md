@@ -1,0 +1,158 @@
+# 4 · Explainability and the Screening Portal
+
+What a clinician and a patient each see, how it is computed, and the one
+attribution bug that had to be fixed before any of it was honest.
+
+---
+
+## 4.1 The attribution bug
+
+`FusionOutput` originally returned a single `gate_weights` tensor: the softmax
+over **all four** modalities. That gate feeds the resistance head. The
+explanation layer quoted it as the reason for the **TB** prediction, which
+produced output like this:
+
+```
+TB probability 1.000
+contributions: cxr 0.591  ct 0.000  clinical 0.409  genomic 0.000
+```
+
+The clinical figure is false. The TB head reads only `("cxr", "ct")` — §2.2 —
+and scrambling the clinical features 100 times moves the TB logits by **exactly
+0.0**. The portal was telling a doctor that clinical data drove 41 % of a
+decision clinical data provably cannot influence.
+
+This is worse than a missing explanation. A doctor who trusts the number would
+reason about the wrong evidence, and a doctor who checks it would conclude the
+whole explanation layer is unreliable.
+
+**Fix.** The forward pass now returns both gates:
+
+| Field | Over | Used to explain |
+|---|---|---|
+| `tb_gate_weights` | the TB head's modalities | the TB probability |
+| `gate_weights` | all four modalities | the resistance probability |
+
+`Evidence.gate` holds the first; `Evidence.resistance_gate` the second. On a
+CXR-only upload the TB explanation now reads `{cxr: 1.0, ct: 0.0}`, while the
+resistance view still shows clinical at 22–33 %, which for *that* head is
+correct.
+
+---
+
+## 4.2 What is computed
+
+| Component | Method | Where |
+|---|---|---|
+| Image saliency | Grad-CAM over the CXR encoder's `layer4` | `cxr_gradcam` |
+| CT saliency | Grad-CAM per axial slice, top-k by mean activation | `ct_gradcam_slices` |
+| Clinical attribution | gradient × difference-from-background | `clinical_shap` |
+| Modality contribution | the TB gate's softmax weights | `Evidence.gate` |
+| Uncertainty | MC-Dropout, 20 passes, std of the TB probability | `predict_with_uncertainty` |
+
+Grad-CAM is hand-rolled rather than taken from `pytorch-grad-cam`, because the
+network takes four optional inputs and returns a dataclass, which that
+library's wrapper does not accommodate.
+
+MC-Dropout keeps dropout active at inference. Spread above
+`UNCERTAIN_THRESHOLD = 0.15` marks the prediction as uncertain, and that
+caveat is surfaced in both views.
+
+---
+
+## 4.3 Role-adaptive output
+
+One `Evidence` object, two renderings — objective 4.
+
+**Doctor** (`explain_for_doctor`) returns `probability`, `uncertainty`,
+`modality_contributions`, `clinical_drivers`, `ct_salient_slices`,
+`resistance`, `image_quality`, `caveats`, `headline`.
+
+**Patient** (`explain_for_patient`) returns `summary`, `what_this_means`,
+`what_we_looked_at`, `next_step`, `important` — and **no probability**. A
+calibrated number is not useful to a patient and invites misreading; the
+screening result is expressed as a band with a concrete next action:
+
+> Your screening result shows signs that are often associated with
+> tuberculosis.
+> Please see a doctor as soon as you can. They will arrange a confirmatory
+> test. Tuberculosis is treatable.
+
+This is not cosmetic. §3 shows the model's probability scale does not transfer
+across sites, so quoting a probability to a patient would be quoting the one
+output we know to be unreliable.
+
+---
+
+## 4.4 The portal (`app/portal.py`)
+
+```bash
+streamlit run app/portal.py
+```
+
+Flow: upload → load (DICOM or PNG/JPEG) → quality gate → **withhold or
+predict** → explain → render per role.
+
+A rejected image produces **no prediction at all**. The portal says so and asks
+for re-acquisition, rather than scoring an image it has already judged
+unusable.
+
+### Three bugs found when it was first exercised
+
+The portal had never been run against a real checkpoint. All three would have
+been invisible from reading the code.
+
+**1. It could not load any checkpoint.** `load_model` built
+`ClinicalEncoder(24)` and `GenomicEncoder(6)`; the trained widths are **36** and
+**1**. Every load raised a shape mismatch, the exception was caught, and the
+portal served **randomly initialised weights** while displaying a success
+message. Dimensions are now read from the checkpoint's own `state_dict`.
+
+**2. It looked in the wrong place.** Checkpoints were sought at
+`results/*.pt`, but every run writes to a per-fold subdirectory. `find_checkpoints`
+now searches those, newest first, preferring the federated model and skipping
+`_smoke` output.
+
+**3. The clinical vector was invented.** The sidebar built a 24-slot array with
+hand-assigned positions bearing no relation to the fitted schema — a different
+layout from the one the model was trained on, so the values were noise. The
+sidebar now collects exactly the eight fields the schema defines and encodes
+them through `encode_clinical` with the saved `ClinicalEncoding`.
+
+That third fix required persisting the encoding. `save_encoding` /
+`load_encoding` write `clinical_encoding.json` beside each checkpoint: the
+schema is part of the model, and a checkpoint trained against 36 columns cannot
+be served by a process that derives its own.
+
+### Verified end to end
+
+Exercised headlessly on real TB Portals DICOMs:
+
+```
+model: Loaded aug2_montgomery/centralised.pt | tb_modalities: ('cxr', 'ct')
+img_0003.dcm  CR/MONOCHROME2  gate=accept
+   TB 0.744 +/- 0.099
+   TB gate        : {'cxr': 1.0, 'ct': 0.0}
+   resistance gate: {'cxr': 0.779, 'ct': 0.0, 'clinical': 0.221, 'genomic': 0.0}
+   patient summary: Your screening result shows some signs that could indicate tuberculosis.
+   overlay: (224, 224, 3)
+```
+
+All 165 tensors load byte-identical to the checkpoint.
+
+> **Note on exposure.** `streamlit run` binds to all interfaces, so the app is
+> reachable from the local network. Add `--server.address localhost` to keep it
+> on the machine.
+
+---
+
+## 4.5 XAI as the bias audit
+
+The explanation layer doubles as evidence about *what* the model learned.
+`attention_in_lungs` measures how much Grad-CAM mass falls in a 12 % border
+band, where burned-in annotations, collimation edges and scanner artefacts
+live. It is not lung segmentation and is not meant to be — it is a cheap red
+flag, aggregated over a sample because per image it is noisy.
+
+The measured result is in §3. It is not reassuring, and it is reported as
+found.

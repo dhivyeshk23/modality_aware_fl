@@ -1,0 +1,321 @@
+{
+  "test_source": "shenzhen",
+  "within_source": false,
+  "tb_modalities": [
+    "cxr",
+    "ct"
+  ],
+  "n_test": 662,
+  "runs": {
+    "centralised": {
+      "checkpoint": "centralised.pt",
+      "val_auc": 0.9996920959211766,
+      "test_auc": 0.6802421121822962,
+      "per_source_auc": {
+        "shenzhen": 0.6802421121822962
+      },
+      "threshold": 0.9990713596343994,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9990713596343994,
+        "sensitivity": 0.0625,
+        "specificity": 0.9938650306748467,
+        "ppv": 0.9130434782608695,
+        "npv": 0.5070422535211268,
+        "accuracy": 0.5211480362537765,
+        "youden": 0.05636503067484666,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.39285714285714285,
+        "specificity": 0.8251533742331288,
+        "ppv": 0.6984126984126984,
+        "npv": 0.5687103594080338,
+        "accuracy": 0.6057401812688822,
+        "youden": 0.21801051709027175,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.8106666666666666,
+        "chance": 0.472,
+        "n_sources": 14,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      },
+      "site_adapted": {
+        "0.10": {
+          "assumed_prevalence": 0.1,
+          "threshold": 0.9896587073802948,
+          "flagged_fraction": 0.10120845921450151,
+          "sensitivity": 0.16071428571428573,
+          "specificity": 0.9601226993865031,
+          "ppv": 0.8059701492537313,
+          "npv": 0.5260504201680672,
+          "accuracy": 0.554380664652568,
+          "youden": 0.12083698510078889,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.20": {
+          "assumed_prevalence": 0.2,
+          "threshold": 0.8841237187385559,
+          "flagged_fraction": 0.20090634441087613,
+          "sensitivity": 0.2916666666666667,
+          "specificity": 0.8926380368098159,
+          "ppv": 0.7368421052631579,
+          "npv": 0.5500945179584121,
+          "accuracy": 0.5876132930513596,
+          "youden": 0.18430470347648265,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.30": {
+          "assumed_prevalence": 0.3,
+          "threshold": 0.394503754377365,
+          "flagged_fraction": 0.30060422960725075,
+          "sensitivity": 0.4107142857142857,
+          "specificity": 0.8128834355828221,
+          "ppv": 0.6934673366834171,
+          "npv": 0.572354211663067,
+          "accuracy": 0.6087613293051359,
+          "youden": 0.22359772129710764,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.50": {
+          "assumed_prevalence": 0.5,
+          "threshold": 0.055326975882053375,
+          "flagged_fraction": 0.5,
+          "sensitivity": 0.6279761904761905,
+          "specificity": 0.6319018404907976,
+          "ppv": 0.6374622356495468,
+          "npv": 0.622356495468278,
+          "accuracy": 0.6299093655589124,
+          "youden": 0.25987803096698814,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        }
+      }
+    },
+    "federated_fedavg": {
+      "checkpoint": "federated_fedavg.pt",
+      "val_auc": 0.9987611388828516,
+      "test_auc": 0.7377939672801636,
+      "per_source_auc": {
+        "shenzhen": 0.7377939672801636
+      },
+      "threshold": 0.9849252104759216,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9849252104759216,
+        "sensitivity": 0.08333333333333333,
+        "specificity": 0.9969325153374233,
+        "ppv": 0.9655172413793104,
+        "npv": 0.5134281200631912,
+        "accuracy": 0.5332326283987915,
+        "youden": 0.08026584867075659,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.2648809523809524,
+        "specificity": 0.9478527607361963,
+        "ppv": 0.839622641509434,
+        "npv": 0.5557553956834532,
+        "accuracy": 0.6012084592145015,
+        "youden": 0.21273371311714873,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.8033333333333333,
+        "chance": 0.472,
+        "n_sources": 14,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      },
+      "site_adapted": {
+        "0.10": {
+          "assumed_prevalence": 0.1,
+          "threshold": 0.8385700106620788,
+          "flagged_fraction": 0.10120845921450151,
+          "sensitivity": 0.16964285714285715,
+          "specificity": 0.9693251533742331,
+          "ppv": 0.8507462686567164,
+          "npv": 0.5310924369747899,
+          "accuracy": 0.5634441087613293,
+          "youden": 0.1389680105170903,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.20": {
+          "assumed_prevalence": 0.2,
+          "threshold": 0.2828719556331641,
+          "flagged_fraction": 0.20090634441087613,
+          "sensitivity": 0.3244047619047619,
+          "specificity": 0.9263803680981595,
+          "ppv": 0.8195488721804511,
+          "npv": 0.5708884688090737,
+          "accuracy": 0.620845921450151,
+          "youden": 0.25078513000292135,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.30": {
+          "assumed_prevalence": 0.3,
+          "threshold": 0.05901242084801196,
+          "flagged_fraction": 0.30060422960725075,
+          "sensitivity": 0.4523809523809524,
+          "specificity": 0.8558282208588958,
+          "ppv": 0.7638190954773869,
+          "npv": 0.6025917926565875,
+          "accuracy": 0.6510574018126888,
+          "youden": 0.3082091732398482,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.50": {
+          "assumed_prevalence": 0.5,
+          "threshold": 0.0059708175249397755,
+          "flagged_fraction": 0.5,
+          "sensitivity": 0.6755952380952381,
+          "specificity": 0.6809815950920245,
+          "ppv": 0.6858006042296072,
+          "npv": 0.6706948640483383,
+          "accuracy": 0.6782477341389728,
+          "youden": 0.35657683318726274,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        }
+      }
+    },
+    "federated_modality_aware": {
+      "checkpoint": "federated_modality_aware.pt",
+      "val_auc": 0.9986886908643048,
+      "test_auc": 0.733831799591002,
+      "per_source_auc": {
+        "shenzhen": 0.733831799591002
+      },
+      "threshold": 0.9875754117965698,
+      "target_sensitivity": 0.9,
+      "calibrated": {
+        "threshold": 0.9875754117965698,
+        "sensitivity": 0.050595238095238096,
+        "specificity": 1.0,
+        "ppv": 1.0,
+        "npv": 0.5054263565891473,
+        "accuracy": 0.5181268882175226,
+        "youden": 0.05059523809523814,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "at_default_threshold": {
+        "threshold": 0.5,
+        "sensitivity": 0.20833333333333334,
+        "specificity": 0.950920245398773,
+        "ppv": 0.813953488372093,
+        "npv": 0.5381944444444444,
+        "accuracy": 0.5740181268882175,
+        "youden": 0.15925357873210633,
+        "n_positive": 336,
+        "n_negative": 326,
+        "meets_who": false
+      },
+      "source_probe": {
+        "accuracy": 0.794,
+        "chance": 0.472,
+        "n_sources": 14,
+        "n": 1500,
+        "verdict": "representation substantially encodes source \u2014 results may reflect dataset discrimination"
+      },
+      "site_adapted": {
+        "0.10": {
+          "assumed_prevalence": 0.1,
+          "threshold": 0.7560992598533628,
+          "flagged_fraction": 0.10120845921450151,
+          "sensitivity": 0.16964285714285715,
+          "specificity": 0.9693251533742331,
+          "ppv": 0.8507462686567164,
+          "npv": 0.5310924369747899,
+          "accuracy": 0.5634441087613293,
+          "youden": 0.1389680105170903,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.20": {
+          "assumed_prevalence": 0.2,
+          "threshold": 0.1471058696508411,
+          "flagged_fraction": 0.20090634441087613,
+          "sensitivity": 0.30654761904761907,
+          "specificity": 0.9079754601226994,
+          "ppv": 0.7744360902255639,
+          "npv": 0.5595463137996219,
+          "accuracy": 0.6027190332326284,
+          "youden": 0.21452307917031854,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.30": {
+          "assumed_prevalence": 0.3,
+          "threshold": 0.0319765519350767,
+          "flagged_fraction": 0.30060422960725075,
+          "sensitivity": 0.4494047619047619,
+          "specificity": 0.852760736196319,
+          "ppv": 0.7587939698492462,
+          "npv": 0.6004319654427646,
+          "accuracy": 0.648036253776435,
+          "youden": 0.30216549810108084,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        },
+        "0.50": {
+          "assumed_prevalence": 0.5,
+          "threshold": 0.0025220109382644296,
+          "flagged_fraction": 0.5,
+          "sensitivity": 0.6666666666666666,
+          "specificity": 0.6717791411042945,
+          "ppv": 0.676737160120846,
+          "npv": 0.6616314199395771,
+          "accuracy": 0.6691842900302115,
+          "youden": 0.3384458077709611,
+          "n_positive": 336,
+          "n_negative": 326,
+          "meets_who": false
+        }
+      }
+    }
+  },
+  "attention_audit": {
+    "checkpoint": "federated_fedavg",
+    "n": 120,
+    "border_mass_mean": 0.641714747014237,
+    "border_mass_median": 0.6692812497349687,
+    "ratio_mean": 1.5636499196865947,
+    "fraction_border_favouring": 0.8166666666666667
+  },
+  "figures": [
+    "results\\fold_shenzhen\\figures\\fig_convergence.png",
+    "results\\fold_shenzhen\\figures\\fig_per_source.png",
+    "results\\fold_shenzhen\\figures\\fig_missing_modality.png"
+  ]
+}

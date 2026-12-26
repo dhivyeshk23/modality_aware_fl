@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Data. None of this is redistributable: TB Portals imaging requires a signed
+# Data Use Agreement with NIAID, and the caches are tens of gigabytes besides.
+# docs/01-data-pipeline.md says how to obtain and rebuild all of it.
+# ---------------------------------------------------------------------------
+data/
+*.npy
+*.zip
+*.dcm
+
+# ---------------------------------------------------------------------------
+# Model weights. 14 checkpoints at ~44 MB each is 612 MB, which does not belong
+# in git history. The metrics computed from them are kept (below), and
+# docs/03-experiments.md gives the commands that reproduce them exactly - the
+# seeds are fixed, so a rerun lands on the same numbers.
+# ---------------------------------------------------------------------------
+*.pt
+*.pth
+*.ckpt
+
+# ---------------------------------------------------------------------------
+# Experiment artefacts: keep the evidence, drop the weights. The JSON reports,
+# figures and the quality-gate validation table total under 1 MB and are what
+# the documentation cites.
+# ---------------------------------------------------------------------------
+results/**/*.pt
+!results/**/*.json
+!results/**/figures/*.png
+!results/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Notebooks and editors
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# ---------------------------------------------------------------------------
+# NIAID's own TB Portals documentation, received under the Data Use Agreement.
+# Redistributing another organisation's documents is not ours to do, and it is
+# unnecessary: docs/01-data-pipeline.md records everything these say that the
+# project depends on.
+# ---------------------------------------------------------------------------
+ReadMe*.docx

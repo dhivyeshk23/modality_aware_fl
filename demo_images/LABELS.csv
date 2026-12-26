@@ -1,0 +1,9 @@
+file,true_label,p_tb,mc_dropout_sd,call_at_0.50,call_at_0.039_screening,split,model
+NORMAL_CHNCXR_0045.png,NORMAL,0.564,0.095,TB,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+NORMAL_CHNCXR_0107.png,NORMAL,0.049,0.034,NORMAL,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+NORMAL_CHNCXR_0129.png,NORMAL,0.007,0.009,NORMAL,NORMAL,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+NORMAL_CHNCXR_0236.png,NORMAL,0.008,0.005,NORMAL,NORMAL,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+TB_CHNCXR_0432.png,TB,0.984,0.013,TB,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+TB_CHNCXR_0516.png,TB,0.981,0.024,TB,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+TB_CHNCXR_0632.png,TB,0.878,0.037,TB,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt
+TB_CHNCXR_0639.png,TB,0.998,0.001,TB,TB,held-out test (model never saw it),results/within_shenzhen/centralised.pt

@@ -1,0 +1,22 @@
+# Verified working together on 2026-12-17 (Python 3.11.9, Win11, RTX 3050 6GB)
+# torch/torchvision come from the CUDA 13.0 channel:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+
+torch==2.14.1+cu130
+torchvision==0.29.1+cu130
+pydicom==3.0.2
+SimpleITK==2.5.8
+pandas==3.1.2
+numpy==2.4.1
+scikit-learn==1.9.1
+matplotlib==3.10.8
+opencv-python-headless==5.1.0
+shap==0.51.0
+flwr==1.46.0
+streamlit==1.68.0
+tqdm==4.70.2
+grad-cam==1.5.7   # note: GradCAM.__call__ requires `targets` positionally
+pylibjpeg==2.1.0
+pylibjpeg-libjpeg==2.5.0
+pylibjpeg-openjpeg==2.6.0
+python-gdcm==3.2.6   # all four: decode JPEG-compressed DICOM pixel data

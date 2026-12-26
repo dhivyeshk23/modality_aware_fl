@@ -1,0 +1,54 @@
+{
+  "columns": [
+    "age_of_onset",
+    "age_of_onset_missing",
+    "bmi",
+    "bmi_missing",
+    "number_of_children",
+    "number_of_children_missing",
+    "number_of_daily_contacts",
+    "number_of_daily_contacts_missing",
+    "sex_Female",
+    "sex_Male",
+    "sex___unknown",
+    "case_definition_New",
+    "case_definition___unknown",
+    "education___unknown",
+    "employment___unknown"
+  ],
+  "medians": {
+    "age_of_onset": 43.0,
+    "bmi": 0.0,
+    "number_of_children": 0.0,
+    "number_of_daily_contacts": 0.0
+  },
+  "means": {
+    "age_of_onset": 41.44,
+    "bmi": 0.0,
+    "number_of_children": 0.0,
+    "number_of_daily_contacts": 0.0
+  },
+  "stds": {
+    "age_of_onset": 19.5539724311414,
+    "bmi": 1.0,
+    "number_of_children": 1.0,
+    "number_of_daily_contacts": 1.0
+  },
+  "categories": {
+    "sex": [
+      "Female",
+      "Male",
+      "__unknown"
+    ],
+    "case_definition": [
+      "New",
+      "__unknown"
+    ],
+    "education": [
+      "__unknown"
+    ],
+    "employment": [
+      "__unknown"
+    ]
+  }
+}
