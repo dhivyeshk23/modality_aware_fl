@@ -437,7 +437,20 @@ def main(argv: list[str] | None = None) -> int:
             tb_modalities=tb_mods,
         )
 
-    results: dict[str, object] = {"splits": {k: len(v) for k, v in splits.items()}}
+    # Which modalities the training set actually contained, not just which the
+    # architecture has encoders for. A branch that never saw a single example
+    # stays at its initialisation, so serving a patient through it is
+    # meaningless - the portal reads this to avoid exactly that (see
+    # ``app.multimodal_case.pick_model``).
+    train_df = splits["train"]
+    results: dict[str, object] = {
+        "splits": {k: len(v) for k, v in splits.items()},
+        "train_modalities": {
+            m: int(train_df[f"has_{m}"].sum())
+            for m in ("cxr", "ct", "clinical", "genomic")
+            if f"has_{m}" in train_df.columns
+        },
+    }
 
     if "centralised" not in a.skip:
         print("\n" + "=" * 70 + "\nCENTRALISED BASELINE")

@@ -259,10 +259,42 @@ def load_ct_upload(path: Path, size: int = CT_SIZE) -> np.ndarray:
     return sitk.GetArrayFromImage(resampled).astype(np.float32)
 
 
+def _trained_with(entry: dict, modality: str) -> bool:
+    """Whether this checkpoint's training set contained the given modality.
+
+    Read from the ``train_modalities`` block that each run writes into its
+    ``summary.json``. A run predating that field is assumed to have had the
+    modality, because refusing every older checkpoint would leave the portal
+    with nothing to serve; the field is backfilled by
+    ``scripts/record_train_modalities.py``.
+
+    Args:
+        entry: An entry from ``find_checkpoints``.
+        modality: One of ``MODALITIES``.
+
+    Returns:
+        False only when the run positively records zero training examples
+        carrying that modality.
+    """
+    import json as _json
+
+    summary = Path(entry["path"]).parent / "summary.json"
+    if not summary.is_file():
+        return True
+    try:
+        counts = _json.loads(summary.read_text(encoding="utf-8")).get("train_modalities")
+    except (OSError, ValueError):
+        return True
+    if not isinstance(counts, dict) or modality not in counts:
+        return True
+    return int(counts[modality]) > 0
+
+
 def pick_model(
     available: list[dict],
     needs_genomic: bool,
     genomic_width: int = 24,
+    needs_ct: bool = False,
 ) -> tuple[int, str]:
     """Choose which trained checkpoint should serve this particular patient.
 
@@ -277,6 +309,11 @@ def pick_model(
         available: Entries from ``find_checkpoints``, best AUC first.
         needs_genomic: Whether this patient supplied genomic features.
         genomic_width: Width the genomic encoder must accept.
+        needs_ct: Whether this patient supplied a CT volume. The within-source
+            runs score highest but their collections hold no CT at all, so
+            their CT branch never received a gradient and sits at its
+            initialisation; passing a volume through it would yield a number
+            with nothing behind it.
 
     Returns:
         ``(index, reason)`` - the chosen entry and a one-line explanation to
@@ -289,10 +326,24 @@ def pick_model(
         raise ValueError("no checkpoints available")
 
     if not needs_genomic:
+        if not needs_ct:
+            entry = available[0]
+            return 0, (
+                f"highest-accuracy model (AUC {entry['auc']:.3f}, {entry['regime']}) — "
+                "no genomic data supplied, so nothing constrains the choice"
+            )
+        for i, entry in enumerate(available):
+            if _trained_with(entry, "ct"):
+                return i, (
+                    f"best model whose training set contained CT "
+                    f"(AUC {entry['auc']:.3f}, {entry['regime']}) — required because "
+                    "this patient has a CT volume, and the higher-scoring "
+                    "within-source runs hold no CT at all"
+                )
         entry = available[0]
         return 0, (
-            f"highest-accuracy model (AUC {entry['auc']:.3f}, {entry['regime']}) — "
-            "no genomic data supplied, so nothing constrains the choice"
+            f"no checkpoint was trained with CT; falling back to AUC "
+            f"{entry['auc']:.3f} and ignoring the CT volume"
         )
 
     import torch
@@ -306,6 +357,8 @@ def pick_model(
 
         columns = _json.loads(genomic_json.read_text(encoding="utf-8")).get("columns", [])
         if len(columns) != genomic_width:
+            continue
+        if needs_ct and not _trained_with(entry, "ct"):
             continue
         state = torch.load(entry["path"], map_location="cpu")
         if "model" in state and "encoders.cxr.net.conv1.weight" not in state:

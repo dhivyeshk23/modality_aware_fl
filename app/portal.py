@@ -398,7 +398,21 @@ def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | Non
                 )
             else:
                 st.metric("Probability MDR/XDR", f"{evidence.resistance_prob:.1%}")
-                st.caption("Reads all four modalities.")
+                # Naming the modalities actually behind the number, rather than
+                # claiming all four: without a sequencing result the genomic
+                # weight is exactly zero and this head is close to a coin flip,
+                # which the reader has to be able to see.
+                behind = [m for m, w in evidence.resistance_gate.items() if w > 0.0]
+                st.caption(
+                    "Reads " + (", ".join(behind) if behind else "no modality")
+                    + f" ({len(behind)} of 4)."
+                )
+                if "genomic" not in behind:
+                    st.caption(
+                        "⚠ No sequencing result, so the genomic weight is exactly 0.000 "
+                        "and this estimate is weak — genomics is the largest single "
+                        "driver of this head. Treat it as indicative only."
+                    )
                 if evidence.resistance_gate:
                     st.bar_chart(evidence.resistance_gate)
 
@@ -524,31 +538,6 @@ def main() -> None:
     clinical_vec, clinical_raw, clinical_row = sidebar_clinical(probe_clinical, prefill or None)
     genomic_vec, genomic_raw = sidebar_genomic(probe_encoding, prefill or None)
 
-    index, reason = pick_model(
-        available, needs_genomic=genomic_vec is not None,
-        genomic_width=len(probe_encoding.columns) if probe_encoding is not None else 24,
-    )
-    entry = available[index]
-    model, device, status, encoding = load_model(str(entry["path"]))
-
-    with st.expander(f"Model: **{entry['label']}** · AUC {entry['auc']:.3f} — chosen automatically", expanded=False):
-        st.write(reason)
-        st.caption(
-            "A within-source model is the most accurate (AUC 0.918) but its collection has "
-            "no sequenced patients, so it cannot serve a patient with genomic data. A "
-            "cross-site model scores lower yet carries the full genomic schema. The portal "
-            "picks on that basis rather than asking you to."
-        )
-        if status.startswith("NO TRAINED"):
-            st.error(status)
-
-    # Re-encode against the chosen checkpoint's own schema: the sidebar was
-    # drawn before the model was picked, and the two schemas can differ in width.
-    if encoding is not None:
-        clinical_vec = np.asarray(
-            encode_clinical(clinical_row, encoding)[0], dtype=np.float32
-        ).reshape(-1)
-
     # ---------------- inputs ------------------------------------------------ #
     st.subheader("Patient imaging")
     c1, c2 = st.columns(2)
@@ -589,6 +578,33 @@ def main() -> None:
             """
         )
         return
+
+    index, reason = pick_model(
+        available, needs_genomic=genomic_vec is not None,
+        genomic_width=len(probe_encoding.columns) if probe_encoding is not None else 24,
+        needs_ct=up_ct is not None,
+    )
+    entry = available[index]
+    model, device, status, encoding = load_model(str(entry["path"]))
+
+    with st.expander(f"Model: **{entry['label']}** · AUC {entry['auc']:.3f} — chosen automatically", expanded=False):
+        st.write(reason)
+        st.caption(
+            "A within-source model is the most accurate (AUC 0.918) but its collection "
+            "holds neither sequenced patients nor CT, so its genomic and CT branches "
+            "never received a gradient and it cannot serve a patient who has either. A "
+            "cross-site model scores lower yet was trained with both. The portal picks "
+            "on that basis rather than asking you to."
+        )
+        if status.startswith("NO TRAINED"):
+            st.error(status)
+
+    # Re-encode against the chosen checkpoint's own schema: the sidebar was
+    # drawn before the model was picked, and the two schemas can differ in width.
+    if encoding is not None:
+        clinical_vec = np.asarray(
+            encode_clinical(clinical_row, encoding)[0], dtype=np.float32
+        ).reshape(-1)
 
     tmp = _ROOT / "data" / "interim" / "_upload"
     tmp.mkdir(parents=True, exist_ok=True)
