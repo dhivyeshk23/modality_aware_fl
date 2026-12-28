@@ -106,6 +106,43 @@ def find_checkpoints(root: Path) -> list[dict[str, object]]:
     return found
 
 
+def operating_point(entry: dict) -> dict:
+    """Read the decision threshold and its measured performance for a run.
+
+    A screening result is a call, not a probability, and the call depends
+    entirely on where the threshold sits. These models do not share one: the
+    within-source run triages at 0.039 because that is where it reaches 90 %
+    sensitivity, while a cross-site run needs 0.94 for the same target on its
+    own test site. Showing a probability without the threshold it is being
+    compared against, or silently assuming 0.5, would misreport every case.
+
+    Args:
+        entry: An entry from :func:`find_checkpoints`.
+
+    Returns:
+        Dict with ``threshold`` and, when recorded, the sensitivity,
+        specificity, PPV, NPV and WHO verdict measured at that threshold on
+        held-out data. Empty when the run recorded no threshold.
+    """
+    report_path = Path(entry["path"]).parent / "report.json"
+    if not report_path.is_file():
+        return {}
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    run = (report.get("runs") or {}).get(Path(entry["path"]).stem) or {}
+    threshold = run.get("threshold")
+    if not isinstance(threshold, (int, float)):
+        return {}
+    cal = run.get("calibrated") or {}
+    out = {"threshold": float(threshold), "target_sensitivity": run.get("target_sensitivity")}
+    for key in ("sensitivity", "specificity", "ppv", "npv", "meets_who"):
+        if key in cal:
+            out[key] = cal[key]
+    return out
+
+
 def describe_checkpoint(entry: dict[str, object]) -> str:
     """Render one checkpoint as a selector label.
 
@@ -357,8 +394,44 @@ def sidebar_genomic(encoding, prefill: dict | None = None) -> "tuple[np.ndarray 
     return np.asarray(vector, dtype=np.float32), values
 
 
-def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | None) -> None:
-    """Render both heads, the gates and the explanations for one patient.
+MODALITY_LABEL = {
+    "cxr": "Chest radiograph",
+    "ct": "CT thorax",
+    "clinical": "Clinical findings",
+    "genomic": "Sequencing",
+}
+
+
+def _contribution_rows(weights: dict) -> str:
+    """Render per-modality contributions as a report table rather than a chart.
+
+    A two-bar chart with a floating baseline reads as a graph of nothing. These
+    are shares of one weighting that sums to 1, so they belong in a table as
+    percentages, where "0.0 %" for an absent modality is legible as the exact
+    zero it is.
+
+    Args:
+        weights: Modality name to weight, as returned on the evidence.
+
+    Returns:
+        A markdown table.
+    """
+    lines = ["| Input | Weight | |", "|---|---:|---|"]
+    for name, weight in sorted(weights.items(), key=lambda kv: -kv[1]):
+        label = MODALITY_LABEL.get(name, name)
+        bar = "\u2588" * int(round(weight * 24)) or "\u00b7"
+        note = " *(not supplied)*" if weight == 0.0 else ""
+        lines.append(f"| {label}{note} | {weight:.1%} | `{bar}` |")
+    return "\n".join(lines)
+
+
+def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | None,
+                    op: dict | None = None, model_label: str = "") -> None:
+    """Render the screening report for one patient.
+
+    Laid out as a report rather than a dashboard: the call first, then the
+    numbers behind it, then the recommendation, with the model internals in a
+    panel a clinician can ignore and an engineer can open.
 
     Args:
         evidence: Output of ``collect_evidence``.
@@ -366,107 +439,234 @@ def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | Non
         cxr_image: The 224x224 array that was scored, for the Grad-CAM overlay.
         ct_volume: The CT cube, or ``None``.
         truth: Optional ground truth to display, for demonstration cases.
+        op: Operating point from :func:`operating_point`, or ``None``.
+        model_label: Which checkpoint produced this, for the audit line.
     """
     doctor = explain_for_doctor(evidence)
     patient = explain_for_patient(evidence)
 
-    if role in ("Doctor", "Both"):
-        st.subheader("Clinician view")
-        left, right = st.columns(2)
-        with left:
-            st.markdown("#### Tuberculosis")
-            a, b = st.columns(2)
-            a.metric("TB probability", f"{evidence.tb_prob:.1%}")
-            b.metric("Uncertainty", f"{evidence.tb_uncertainty:.3f}")
-            st.caption("Read from imaging only — CXR and CT (docs/02 §2.2).")
-            if evidence.gate:
-                st.bar_chart(evidence.gate)
-                spread = max(evidence.gate.values()) - min(evidence.gate.values())
-                if len(evidence.gate) > 1 and spread < 0.05:
-                    st.caption(
-                        "⚠ Near-uniform, and expected rather than a glitch: only 2.3 % of "
-                        "patients have a CT, so this gate rarely saw a both-present case in "
-                        "training. The masking is still exact — with CT absent it returns "
-                        "[1.0, 0.0]. docs/04 §4.1b."
-                    )
-        with right:
-            st.markdown("#### Drug resistance")
-            if evidence.resistance_prob is None:
-                st.info(
-                    "No resistance estimate. This head needs clinical or genomic input; "
-                    "add a sequencing result in the sidebar to enable it."
-                )
-            else:
-                st.metric("Probability MDR/XDR", f"{evidence.resistance_prob:.1%}")
-                # Naming the modalities actually behind the number, rather than
-                # claiming all four: without a sequencing result the genomic
-                # weight is exactly zero and this head is close to a coin flip,
-                # which the reader has to be able to see.
-                behind = [m for m, w in evidence.resistance_gate.items() if w > 0.0]
-                st.caption(
-                    "Reads " + (", ".join(behind) if behind else "no modality")
-                    + f" ({len(behind)} of 4)."
-                )
-                if "genomic" not in behind:
-                    st.caption(
-                        "⚠ No sequencing result, so the genomic weight is exactly 0.000 "
-                        "and this estimate is weak — genomics is the largest single "
-                        "driver of this head. Treat it as indicative only."
-                    )
-                if evidence.resistance_gate:
-                    st.bar_chart(evidence.resistance_gate)
+    op = op or {}
+    threshold = op.get("threshold")
+    positive = evidence.tb_prob >= threshold if threshold is not None else None
 
-        if truth:
+    if role in ("Doctor", "Both"):
+        st.subheader("Screening report")
+
+        # ---- the call ---------------------------------------------------- #
+        if positive is None:
+            st.warning(
+                "**RESULT WITHHELD** — this model records no calibrated decision "
+                "threshold, so a probability cannot be turned into a screening call."
+            )
+        elif positive:
+            st.error(
+                "### \u25cf TB SUSPECTED \u2014 refer for bacteriological confirmation\n"
+                "Radiographic features consistent with pulmonary tuberculosis. "
+                "This is a **triage result, not a diagnosis.**"
+            )
+        else:
             st.success(
-                f"**Reference labels for this demonstration case** — TB: {truth.get('tb')} · "
-                f"Resistance: {truth.get('resistance')} · split: {truth.get('split')}"
+                "### \u25cb NO RADIOGRAPHIC EVIDENCE OF TB ON THIS SCREEN\n"
+                "Below the screening threshold. Manage on clinical grounds; a negative "
+                "screen does **not** exclude tuberculosis."
             )
 
+        # ---- the numbers behind it ---------------------------------------- #
+        left, right = st.columns([3, 2])
+        with left:
+            st.markdown("**Result detail**")
+            rows = [
+                "| | |", "|---|---|",
+                f"| Probability of pulmonary TB | **{evidence.tb_prob:.1%}** |",
+            ]
+            if threshold is not None:
+                rows.append(f"| Screening threshold | {threshold:.1%} |")
+                rows.append(
+                    f"| Call at this threshold | **{'Positive' if positive else 'Negative'}** |"
+                )
+            rows.append(
+                f"| Model uncertainty (SD, 20 passes) | \u00b1{evidence.tb_uncertainty:.3f} |"
+            )
+            rows.append("| Inputs read by this result | Imaging only \u2014 radiograph and CT |")
+            st.markdown("\n".join(rows))
+            st.caption(
+                "The tuberculosis result is computed from imaging alone. Clinical and "
+                "sequencing data are withheld from it by construction, so they cannot "
+                "influence this number."
+            )
+        with right:
+            if op.get("sensitivity") is not None:
+                st.markdown("**Measured performance at this threshold**")
+                perf = [
+                    "| | |", "|---|---:|",
+                    f"| Sensitivity | {op['sensitivity']:.1%} |",
+                    f"| Specificity | {op['specificity']:.1%} |",
+                ]
+                if isinstance(op.get("ppv"), float) and op["ppv"] == op["ppv"]:
+                    perf.append(f"| PPV | {op['ppv']:.1%} |")
+                if isinstance(op.get("npv"), float) and op["npv"] == op["npv"]:
+                    perf.append(f"| NPV | {op['npv']:.1%} |")
+                st.markdown("\n".join(perf))
+                if op.get("meets_who") is True:
+                    st.success(
+                        "Meets the WHO triage-test target "
+                        "(\u2265 90 % sensitivity, \u2265 70 % specificity)."
+                    )
+                elif op.get("meets_who") is False:
+                    st.error(
+                        "**Does not meet the WHO triage-test target.** Measured on an "
+                        "entirely unseen site, this model's sensitivity falls to "
+                        f"{op['sensitivity']:.1%}. Not fit for screening use as it stands; "
+                        "shown here because the project reports what it measured."
+                    )
+                st.caption("Measured on the held-out test set, not on this patient.")
+
+        # ---- recommendation ------------------------------------------------ #
+        st.markdown("**Recommendation**")
+        if positive:
+            st.markdown(
+                "- Send sputum for **Xpert MTB/RIF Ultra**, the confirmatory test.\n"
+                "- Treat the imaging result as a prompt to test, never as grounds to "
+                "start treatment.\n"
+                "- Record this screen in the patient's notes with the threshold above."
+            )
+        elif positive is False:
+            st.markdown(
+                "- No immediate action indicated by this screen.\n"
+                "- Investigate on clinical grounds regardless if symptoms persist: a "
+                "screening test set for high sensitivity still misses cases, and "
+                "extrapulmonary TB is invisible on a chest film."
+            )
+
+        for caveat in doctor["caveats"]:
+            st.warning(caveat)
+
+        st.divider()
+
+        # ---- drug resistance ---------------------------------------------- #
+        st.markdown("#### Drug-resistance assessment")
+        if evidence.resistance_prob is None:
+            st.info(
+                "Not assessed. This assessment requires a CT or a sequencing result; "
+                "neither was supplied."
+            )
+        else:
+            behind = [m for m, w in evidence.resistance_gate.items() if w > 0.0]
+            rleft, rright = st.columns([3, 2])
+            with rleft:
+                verdict = (
+                    "Suggestive of MDR/XDR" if evidence.resistance_prob >= 0.5
+                    else "Suggestive of drug-sensitive disease"
+                )
+                st.markdown(
+                    f"| | |\n|---|---|\n"
+                    f"| Probability MDR/XDR | **{evidence.resistance_prob:.1%}** |\n"
+                    f"| Interpretation | {verdict} |\n"
+                    f"| Inputs read | {len(behind)} of 4 |"
+                )
+            with rright:
+                st.markdown("**Contribution to this assessment**")
+                st.markdown(_contribution_rows(evidence.resistance_gate))
+            if "genomic" not in behind:
+                st.warning(
+                    "**No sequencing result supplied, so the sequencing weight is exactly "
+                    "0.0 % and this assessment is weak.** Sequencing is the single largest "
+                    "driver of resistance prediction. Indicative only \u2014 do not act on it. "
+                    "Phenotypic drug-susceptibility testing remains the reference standard."
+                )
+            else:
+                st.caption(
+                    "Phenotypic drug-susceptibility testing remains the reference "
+                    "standard. This is a prioritisation aid."
+                )
+            if doctor["resistance_drivers"]:
+                with st.expander("Clinical factors behind the resistance assessment"):
+                    st.dataframe(doctor["resistance_drivers"], use_container_width=True)
+                    st.caption(
+                        "These explain the resistance assessment only. The tuberculosis "
+                        "result cannot read clinical features at all."
+                    )
+
+        # ---- imaging ------------------------------------------------------- #
         images, captions = [], []
         if cxr_image is not None:
             if evidence.cxr_cam is not None:
                 images.append(overlay_cam(cxr_image, evidence.cxr_cam))
-                captions.append("CXR · Grad-CAM (check attention is on lung fields)")
+                captions.append("Radiograph \u00b7 regions driving the result")
             else:
                 images.append(np.clip(cxr_image, 0, 1))
-                captions.append("CXR")
+                captions.append("Radiograph")
         if ct_volume is not None:
             picks = [i for i, _ in (evidence.ct_slices or [])][:2]
             if not picks:
                 picks = [ct_volume.shape[0] // 2]
             for i in picks:
                 images.append(np.clip(ct_volume[i], 0, 1))
-                captions.append(f"CT · salient slice {i}")
+                captions.append(f"CT \u00b7 axial slice {i}")
         if images:
+            st.divider()
+            st.markdown("#### Imaging")
             st.image(images, caption=captions, clamp=True, width=260)
-
-        if doctor["resistance_drivers"]:
-            with st.expander("Clinical drivers of the resistance estimate"):
-                st.dataframe(doctor["resistance_drivers"], use_container_width=True)
+            if evidence.cxr_cam is not None:
                 st.caption(
-                    "These explain the resistance estimate, not the TB probability — "
-                    "the TB head cannot read clinical features at all."
+                    "The overlay marks what the model weighted, which is not the same as "
+                    "a radiological finding. Confirm the highlighted region corresponds "
+                    "to lung parenchyma before giving the result any weight."
                 )
-        for caveat in doctor["caveats"]:
-            st.warning(caveat)
+
+        if truth:
+            st.info(
+                f"**Demonstration case \u2014 known answer.** TB: {truth.get('tb')} \u00b7 "
+                f"Resistance: {truth.get('resistance')} \u00b7 split: {truth.get('split')}"
+            )
+
+        # ---- the engineering, folded away ---------------------------------- #
+        with st.expander("Technical detail"):
+            if model_label:
+                st.markdown(f"**Model:** `{model_label}`")
+            st.markdown("**Weighting of inputs for the tuberculosis result**")
+            st.markdown(_contribution_rows(evidence.gate))
+            spread = (
+                max(evidence.gate.values()) - min(evidence.gate.values())
+                if evidence.gate else 0.0
+            )
+            if len(evidence.gate) > 1 and spread < 0.05:
+                st.caption(
+                    "Near-uniform, and expected rather than a fault: only 2.3 % of "
+                    "patients in training had a CT, so this gate rarely saw a case with "
+                    "both present. Masking remains exact \u2014 with CT absent it returns "
+                    "100 % / 0 %. See docs/04 \u00a74.1b."
+                )
+            st.caption(
+                "The tuberculosis head reads chest radiograph and CT only; clinical and "
+                "sequencing inputs are structurally excluded from it and verified so by "
+                "scripts/verify_guarantees.py. See docs/02 \u00a72.2."
+            )
 
     if role in ("Patient", "Both"):
-        st.subheader("Patient view")
+        st.divider()
+        st.subheader("For the patient")
         st.markdown(f"### {patient['summary']}")
         st.write(patient.get("next_step", ""))
         st.caption(
-            "Deliberately no probability. A calibrated number a layperson cannot "
-            "contextualise is not informative, it is alarming."
+            "No percentage is shown here deliberately. A probability a person cannot "
+            "place in context does not inform them, it frightens them."
         )
 
 
 def main() -> None:
     """Render the portal: one page that adapts to whatever data is supplied."""
-    st.set_page_config(page_title="TB Screening Portal", layout="wide")
+    st.set_page_config(page_title="TB Screening Portal", layout="wide", page_icon="\u2695")
     st.title("Tuberculosis Screening Portal")
     st.caption(
-        "Heterogeneous multimodal federated learning · chest X-ray, CT, clinical and "
-        "genomic data · explainable and resource-aware"
+        "Computer-aided triage for pulmonary tuberculosis \u00b7 chest radiograph, CT, "
+        "clinical and sequencing inputs"
+    )
+    st.warning(
+        "**Research system. Not a medical device and not for clinical use.** Results are "
+        "a triage aid only and do not constitute a diagnosis. Bacteriological "
+        "confirmation is required in every case.",
+        icon="\u26a0",
     )
 
     from app.multimodal_case import load_ct_upload, pick_model
@@ -630,26 +830,39 @@ def main() -> None:
             st.warning(f"CT not used — {exc}")
 
     # ---------------- quality gate ------------------------------------------ #
+    st.subheader("Image quality assurance")
     left, right = st.columns([1, 1])
     with left:
-        st.image(image, caption=f"{loaded.modality or 'image'} · {loaded.photometric or 'n/a'}",
-                 clamp=True, width=320)
+        st.image(
+            image,
+            caption=f"{loaded.modality or 'image'} · {loaded.photometric or 'n/a'}",
+            clamp=True, width=320,
+        )
     with right:
-        badge = {"accept": "✅ Accepted", "flag": "⚠ Flagged", "reject": "⛔ Rejected"}[report.verdict.value]
-        st.markdown(f"**Image quality:** {badge}")
-        q1, q2 = st.columns(2)
-        q1.metric("Brightness", f"{report.brightness:.3f}")
-        q1.metric("Sharpness", f"{report.sharpness:.3f}")
-        q1.metric("Clipped", f"{report.saturation:.1%}")
-        q2.metric("Contrast", f"{report.contrast:.3f}")
-        q2.metric("Noise", f"{report.noise:.4f}")
+        verdict = report.verdict.value
+        headline = {
+            "accept": "**PASSED** — image is of diagnostic quality.",
+            "flag": "**PASSED WITH RESERVATION** — interpret the result with caution.",
+            "reject": "**FAILED** — image is not of diagnostic quality.",
+        }[verdict]
+        {"accept": st.success, "flag": st.warning, "reject": st.error}[verdict](headline)
+        st.markdown(
+            "| Measure | Value |\n|---|---:|\n"
+            f"| Brightness | {report.brightness:.3f} |\n"
+            f"| Contrast | {report.contrast:.3f} |\n"
+            f"| Sharpness | {report.sharpness:.3f} |\n"
+            f"| Noise | {report.noise:.4f} |\n"
+            f"| Clipped pixels | {report.saturation:.1%} |"
+        )
         for why in report.reasons:
-            st.write("• " + why)
+            st.write("\u2022 " + why)
 
     if report.verdict.value == "reject":
         st.error(
-            "Rejected by the quality gate, so a prediction is deliberately **not** "
-            "produced. Please re-acquire the image."
+            "### \u26d4 NO RESULT ISSUED\n"
+            "The image failed quality assurance, so it has **not** been scored. "
+            "Scoring a film of this quality would produce a number the system cannot "
+            "stand behind. Please re-acquire the radiograph and resubmit."
         )
         return
 
@@ -660,9 +873,12 @@ def main() -> None:
         "clinical": True,
         "genomic": genomic_vec is not None,
     }
-    st.caption(
-        "Modalities supplied: "
-        + " · ".join(f"{'✅' if v else '—'} {k}" for k, v in present.items())
+    st.markdown(
+        "**Study contents:** "
+        + " \u00b7 ".join(
+            ("\u2713 " if v else "\u2014 ") + MODALITY_LABEL.get(k, k)
+            for k, v in present.items()
+        )
     )
 
     st.divider()
@@ -691,7 +907,10 @@ def main() -> None:
             quality=report.verdict.value, quality_reasons=report.reasons, mc_passes=20,
         )
 
-    _render_results(evidence, role, image, ct_volume, truth)
+    _render_results(
+        evidence, role, image, ct_volume, truth,
+        op=operating_point(entry), model_label=str(entry["label"]),
+    )
 
 
 if __name__ == "__main__":

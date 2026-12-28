@@ -156,6 +156,21 @@ print** — so your guide can check the screen against the sheet.
 You never choose a model. The portal picks the best checkpoint for whatever
 you supplied and names it on screen.
 
+**Expect a question about the threshold, and have this ready.** A screening
+report is a call, not a probability, and the call depends on where the
+threshold sits. These models do not share one. The within-source model triages
+at **0.039**, because that is where it reaches 90 % sensitivity — the WHO
+triage target — and at that point it also holds 80.6 % specificity, so it meets
+the target and the portal says so in green. The cross-site model needs **0.941**
+for the same sensitivity target on its own unseen test site, and even there its
+sensitivity collapses to 1.7 %. The portal prints that in red: *does not meet
+the WHO triage-test target*.
+
+Do not hide this. It is the honest measurement of domain shift and it is on
+screen because the project reports what it measured rather than only what
+flatters it. A probability shown without the threshold it is being compared
+against would misreport every case, which is why the report always shows both.
+
 **Case 1 — TB positive.** Upload `case1_TB_POSITIVE_CXR.png`. Nothing else.
 
 - The quality gate runs first: five metrics, verdict `accept`.
@@ -206,23 +221,25 @@ decision line.
 Enter nothing in the sidebar. This is the case that shows what each modality
 is worth.
 
-- **p(TB) ≈ 0.94.** Two images, no tabular data, and the TB head is unaffected
-  — it only ever reads CXR and CT by construction.
+- **p(TB) ≈ 0.964, called POSITIVE** against this model's screening threshold
+  of 0.941. Two images, no tabular data, and the TB result is unaffected — it
+  only ever reads radiograph and CT by construction.
 - **The model named on screen changes**, away from the 0.918 within-source run.
   Say why, because it is the strongest single thing on this page: that run's
   collection contains **no CT at all**, so its CT branch never received a
   gradient and still sits at its initialisation. The portal refuses to pass a
   real volume through an untrained encoder, even though that model scores
   highest.
-- **Head B appears, but reads 3 of 4.** The genomic weight is **exactly
-  0.000**, and the resistance estimate falls to ≈ 0.51 — a coin flip — on a
-  patient who is genuinely MDR. Set this beside case 3, where the same head
-  reaches 0.76 with sequencing present.
+- **Head B appears, but reads 3 of 4.** The sequencing weight is **exactly
+  0.0 %**, and the resistance estimate sits at ≈ 0.52 — a coin flip, and on the
+  wrong side, because this patient is drug-sensitive. Set that beside case 3,
+  where the same head reaches 0.75 on a known MDR patient with sequencing
+  present. The portal says so itself, in a warning under the number.
 
-> "That is the argument for collecting genomics, on one screen. Same patient
-> type, same model. Without sequencing the resistance head is a coin flip;
-> with it, 0.76 on a known MDR case. And the zero is exact — an absent
-> modality gets no weight, not a small one."
+> "That is the argument for collecting sequencing, on one screen. Same model,
+> same page. Without it the resistance head is a coin flip and here it lands
+> wrong; with it, 0.75 on a known MDR case. And the zero is exact — an absent
+> input gets no weight, not a small one."
 
 > "That is the whole system in six uploads. One X-ray gives a TB answer. Add a
 > CT and the portal changes model rather than trusting an untrained branch. Add
