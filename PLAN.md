@@ -15,8 +15,10 @@
 > | 4 · Role-adaptive XAI (doctor vs patient) | done | §4.3, §4.4 |
 > | Portal / demonstration interface | done | §4.4 — verified end to end on real DICOMs |
 >
-> **Headline:** 0.9176 test AUC within-source (sens 0.901 / spec 0.806, WHO
-> triage target met); 0.70–0.82 across unseen sites.
+> **Headline:** 0.9172 ± 0.0105 test AUC within-source over three seeds
+> (sens 0.901 / spec 0.806, WHO triage target met); 0.68–0.83 across unseen
+> sites. Numbers in the body of this file are the day-by-day plan's figures and
+> were not revised; docs/03 is authoritative.
 >
 > **Where the build diverged from this plan.** This file is the plan as written
 > on 2026-12-17 and is kept unedited as a record of intent. Four things ended
@@ -31,7 +33,7 @@
 
 > **Honestly reported as not working:** CT carries no detectable signal at this
 > sample size (§3.4b); cross-site probability calibration fails (§3.5);
-> federation costs the resistance head 0.19 AUC (§3.4); stronger augmentation
+> federation costs the resistance head 0.13 AUC (§3.4); stronger augmentation
 > did not reduce source identifiability (§3.7).
 
 ---

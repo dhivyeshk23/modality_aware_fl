@@ -188,11 +188,12 @@ cross-site folds, so the representation does carry provenance. That looked for a
 while like it might invalidate the whole imaging result.
 
 It does not. A model trained and tested **inside Shenzhen**, where source cannot
-possibly predict the label, reaches **0.9176 test AUC** with Grad-CAM attention
+possibly predict the label, reaches **0.9172 ± 0.0105 test AUC** over three
+seeds, with Grad-CAM attention
 favouring the lung fields (ratio 0.656). The architecture learns pathology.
 
 The correct reading is therefore: **cross-site numbers are depressed by domain
-shift, not inflated by source leakage.** 0.92 within-source against 0.72
+shift, not inflated by source leakage.** 0.92 within-source against 0.68–0.83
 cross-site is the price of transfer — and that direction is the opposite of what
 a pure dataset detector would produce, since a dataset detector scores *higher*
 when the collections differ. Full numbers in §3.2 and §3.6.

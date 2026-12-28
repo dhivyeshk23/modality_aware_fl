@@ -58,7 +58,7 @@ python -m src.eval.leakage --within-source --test-source shenzhen \
 
 # 6. calibration, bias audit, attention audit and figures
 python -m src.eval.report --results results/within_shenzhen --test-source shenzhen --within-source
-python -m src.eval.ct_contribution --results results/aug2_shenzhen --test-source shenzhen
+python -m src.eval.ct_contribution --results results/gen_shenzhen --test-source shenzhen
 python -m src.eval.iqa_validation --cxr-dir <dir-of-dicoms> --n 300
 
 # 7. verify before presenting (see DEMO.md)
@@ -83,8 +83,9 @@ Belarus's trained one and destroys 84 % of the learned CT signal per round
 clients that hold it fixes this. §2.5.
 
 > **What this does *not* show.** The rule's effect on held-out TB AUC is inside
-> run-to-run noise — it wins one fold and loses the other, by ±0.03, against a
-> between-run spread of up to 0.074. That is not a disappointing result so much
+> run-to-run noise. Five full runs give margins from −0.044 to +0.030 with a
+> **mean of +0.0018** — three wins, two losses — while FedAvg's own seed-to-seed
+> range on one fold is 0.110. That is not a disappointing result so much
 > as a structural one: given identical client updates the two rules are
 > **bit-identical** on the CXR encoder, the clinical encoder and every shared
 > parameter, differing only on CT and genomic — and no held-out patient has

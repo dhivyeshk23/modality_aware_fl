@@ -85,7 +85,9 @@ python -m src.run_experiments --within-source --test-source shenzhen \
     --out results/check_shenzhen
 ```
 
-About 7 minutes. Expect test AUC **0.9176** — the seeds are fixed, so this
+About 7 minutes. Expect test AUC in the range **0.907–0.928** (mean 0.9172 ±
+0.0105 over seeds 42 / 1337 / 7 — §3.2). A seed fixes a run only against
+identical code, so this
 reproduces exactly. A different number means something in the data pipeline
 changed.
 
@@ -183,7 +185,8 @@ per-source AUC, and the missing-modality degradation curve.
 
 **"Is this just detecting which dataset the image came from?"**
 It was the right question to ask, and the within-source control is the answer:
-0.9176 AUC where provenance is constant and therefore useless, with attention
+0.9172 ± 0.0105 AUC over three seeds, where provenance is constant and
+therefore useless, with attention
 on the lung fields. §3.6.
 
 **"Why is CT in the title if it contributes nothing?"**
@@ -205,8 +208,9 @@ was reading noise. Say that. The defensible claim is that federated training is
 premise is that pooling is not permitted. §3.3.
 
 **"Does modality-aware aggregation actually beat FedAvg?"**
-Expect this one, and do not overclaim. On held-out TB AUC: no — four runs give
-margins from −0.014 to +0.030, inside a between-run spread of up to 0.074. The
+Expect this one, and do not overclaim. On held-out TB AUC: no — five runs give
+margins from −0.044 to +0.030, **mean +0.0018**, three wins and two losses,
+while one method's own seed-to-seed range on a single fold is 0.110. The
 reason is structural, not statistical, and it is the strongest thing you can say
 here: given identical client updates the two rules are **bit-identical** on the
 CXR encoder, the clinical encoder and every shared parameter, and differ only on
@@ -250,7 +254,8 @@ sites.
 | `demo_images/*.png` | 8 held-out Shenzhen cases, 4 TB and 4 normal |
 | `demo_images/LABELS.csv` | true labels, p(TB), and the call at each threshold |
 | `results/within_shenzhen/centralised.pt` | the 0.918 model |
-| `results/aug2_shenzhen/` | cross-site model, report and figures |
+| `results/gen_shenzhen/` | cross-site model, report and figures (current) |
+| `results/aug2_shenzhen/` | the same fold before the genomic fix, kept for the before/after in §3.3 |
 
 Every image in `demo_images/` is from the **held-out test split** of the
 within-source run — the model was never trained on any of them.

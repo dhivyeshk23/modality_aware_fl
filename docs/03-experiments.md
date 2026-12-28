@@ -101,32 +101,37 @@ Held-out test TB AUC. "Before" is `results/aug2_*`, "after" is `results/gen_*`.
 ### ⚠ The modality-aware margin does not survive this comparison
 
 Before the fix, modality-aware aggregation beat plain FedAvg on both folds, by
-0.014 and 0.030 AUC, and §3.10 claimed that as a result. After the fix it wins
-fold B by 0.023 and **loses fold A by 0.014**. Four measured margins:
+0.014 and 0.030 AUC, and §3.10 claimed that as a result. It does not survive
+re-measurement. Five runs, every one of them a complete 15-round federation of
+both rules on an identical split:
 
-| Run | modality-aware − FedAvg |
-|---|---:|
-| `aug2_montgomery` | +0.0140 |
-| `gen_montgomery` | **−0.0138** |
-| `aug2_shenzhen` | +0.0303 |
-| `gen_shenzhen` | +0.0229 |
+| Run | centralised | modality-aware | FedAvg | margin |
+|---|---:|---:|---:|---:|
+| `aug2_shenzhen` | 0.6960 | 0.7248 | 0.6944 | **+0.0303** |
+| `gen_shenzhen` | 0.7700 | 0.7060 | 0.6831 | **+0.0229** |
+| `genseed1337_shenzhen` | 0.7256 | 0.7487 | 0.7930 | **−0.0443** |
+| `aug2_montgomery` | 0.8080 | 0.8159 | 0.8019 | **+0.0140** |
+| `gen_montgomery` | 0.8078 | 0.8166 | 0.8304 | **−0.0138** |
 
-Set that against the run-to-run spread, measured as the difference between two
-runs of the same configuration on the same fold:
+**Three positive, two negative, mean +0.0018.** The average margin is
+indistinguishable from zero, and the largest single margin in the set is a
+*negative* one.
 
-| Fold | Method | spread between runs |
-|---|---|---:|
-| Montgomery | centralised | 0.0002 |
-| Montgomery | modality-aware | 0.0006 |
-| Montgomery | FedAvg | 0.0284 |
-| Shenzhen | centralised | **0.0740** |
-| Shenzhen | modality-aware | 0.0187 |
-| Shenzhen | FedAvg | 0.0113 |
+Now the run-to-run spread on fold B, across three runs of the same
+configuration:
 
-**The between-run spread exceeds the between-method margin.** A rule whose
-effect is ±0.03 cannot be resolved against a measurement that moves by up to
-0.074 between runs. The honest statement is that **held-out TB AUC cannot
-separate the two aggregation rules on this corpus**, in either direction.
+| Method | min | max | range |
+|---|---:|---:|---:|
+| centralised | 0.6960 | 0.7700 | **0.0740** |
+| modality-aware | 0.7060 | 0.7487 | 0.0427 |
+| FedAvg | 0.6831 | 0.7930 | **0.1099** |
+
+**The spread within one method is three to five times the gap between
+methods.** FedAvg alone moves across a 0.11 AUC range depending on nothing but
+the seed. A rule whose effect is ±0.03 cannot be resolved against that. The
+honest statement is that **held-out TB AUC cannot separate the two aggregation
+rules on this corpus**, in either direction — and with the mean margin at
++0.0018, there is no hidden effect that more seeds would uncover.
 
 ### Why it cannot, by construction
 
@@ -158,7 +163,9 @@ path is one the rules treat differently.
 Any difference in held-out TB AUC is therefore second-order — the CT and
 genomic encoders differ, and their gradients reached the shared trunk over 15
 rounds of training. That is a real mechanism, but it is a faint one, and
-expecting it to produce a stable 0.03 AUC ranking was the mistake.
+expecting it to produce a stable 0.03 AUC ranking was the mistake. The measured
+mean margin of +0.0018 over five runs is what that mechanism is worth here:
+not nothing in principle, nothing that this evaluation can see.
 
 **What the contribution rests on instead.** The aggregation rule's effect is
 measured where it acts, on the CT encoder itself, and there it is exact rather
@@ -315,7 +322,7 @@ held-out site:
 
 Validation scores saturate near 1.0 (validation contains `tbdb`, which the
 model separates almost perfectly); the held-out site's scores sit far lower.
-The *ranking* survives — test AUC 0.70–0.82 — so what fails is the scale, not
+The *ranking* survives — test AUC 0.68–0.83 — so what fails is the scale, not
 the ordering.
 
 ### What works instead: rank-based operating points
@@ -358,14 +365,15 @@ headline AUC was dataset discrimination wearing a stethoscope.
 
 **The within-source control settles it, and the answer is reassuring.** A model
 trained and tested inside Shenzhen, where provenance is constant and therefore
-useless, reaches **0.9176** with attention on the lung fields. The architecture
+useless, reaches **0.9172 ± 0.0105** over three seeds, with attention on the
+lung fields. The architecture
 learns pathology. What the probe shows is that the cross-site representation
 *also* carries source information — which is unsurprising given §1.6, since TB
 Portals has no negative arm and so positives and negatives necessarily come
 from different institutions.
 
 The honest reading: **cross-site numbers are depressed by domain shift, not
-inflated by source leakage.** 0.92 within-source against 0.72 cross-site is the
+inflated by source leakage.** 0.92 within-source against 0.68–0.83 cross-site is the
 cost of transfer, and the direction of that gap is the opposite of what pure
 dataset discrimination would produce.
 
@@ -498,9 +506,9 @@ for 96³ CT volumes or a wider encoder if accuracy needed it.
 ```bash
 # cross-site folds
 python -m src.run_experiments --test-source montgomery --epochs 12 --rounds 15 \
-    --local-epochs 2 --batch-size 24 --out results/aug2_montgomery
+    --local-epochs 2 --batch-size 24 --out results/gen_montgomery
 python -m src.run_experiments --test-source shenzhen --epochs 12 --rounds 15 \
-    --local-epochs 2 --batch-size 24 --out results/aug2_shenzhen
+    --local-epochs 2 --batch-size 24 --out results/gen_shenzhen
 
 # within-source controls (no federation: one collection, one client)
 python -m src.run_experiments --within-source --test-source shenzhen \
@@ -513,7 +521,7 @@ python -m src.eval.leakage --within-source --test-source shenzhen \
     --out results/leakage/within_shenzhen.json
 
 # calibration, source probe, attention audit, figures
-python -m src.eval.report --results results/aug2_shenzhen --test-source shenzhen
+python -m src.eval.report --results results/gen_shenzhen --test-source shenzhen
 python -m src.eval.report --results results/within_shenzhen --test-source shenzhen --within-source
 
 # quality-gate validation (point at DICOMs, not the cache)
@@ -547,12 +555,12 @@ Figures land in `<results-dir>/figures/`: `fig_convergence.png`,
 | It can meet the WHO triage target | sens 0.901 / spec 0.806 at a validation-chosen threshold |
 | It looks at lungs, not image borders | Grad-CAM ratio 0.656, 24.2 % border-favouring |
 | Modality-aware aggregation preserves a sparse modality's encoder | 9.000 against FedAvg's 1.404 — 84 % of the learned CT signal destroyed per round — exact, in isolation (§2.5) |
-| **It does not measurably improve held-out TB AUC** | margins of −0.014 to +0.030 across four runs, against a between-run spread up to 0.074; and the two rules are bit-identical on every parameter a held-out prediction reads (§3.3) |
+| **It does not measurably improve held-out TB AUC** | five runs, margins −0.044 to +0.030, **mean +0.0018**, 3 positive / 2 negative; one method's own seed-to-seed range is 0.110; and the two rules are bit-identical on every parameter a held-out prediction reads (§3.3) |
 | Neither genomics nor clinical data can leak the TB label | exactly 0.0 logit change under 100 scrambles of either — structural, not learned |
 | No patient or image crosses the split boundary | 0 overlap at patient, file and pixel level on all four splits; strongest cross-split correlation 0.886 vs a 0.95 bar |
 | Missing modalities degrade gracefully | 0.725 → 0.516 monotone from 0 % to 80 % dropped |
 | The quality gate works | 100 % detection of strong defects on all five axes, 0 % false positives |
-| **Cross-site transfer is the weak point** | 0.92 → 0.72; probe 0.78–0.80 vs 0.41–0.47 chance; threshold transfer fails outright |
+| **Cross-site transfer is the weak point** | 0.92 → 0.68–0.83; probe 0.77–0.79 vs 0.41–0.47 chance; threshold transfer fails outright |
 | **Federation hurts the resistance head** | 0.92 → 0.78 validation AUC, from per-country label skew |
 | Live genomic features help the resistance head | +0.077 to +0.090 AUC federated, +0.024 to +0.039 centralised; six of six runs improved (§3.4) |
 | **CT carries no detectable signal here** | masking it out changes resistance AUC by 0.000; only 2.3 % of patients have one, and no test patient does |
