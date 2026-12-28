@@ -409,13 +409,18 @@ def main() -> None:
                 "burned-in text indicates the model is keying on acquisition artefacts."
             )
 
-        if doctor["clinical_drivers"]:
-            st.write("**Clinical drivers**")
-            st.dataframe(doctor["clinical_drivers"], use_container_width=True)
-
         if doctor["resistance"]:
             st.write("**Drug resistance**")
             st.info(doctor["resistance"]["interpretation"])
+
+        if doctor["resistance_drivers"]:
+            st.write("**Clinical drivers of the resistance estimate**")
+            st.dataframe(doctor["resistance_drivers"], use_container_width=True)
+            st.caption(
+                "These attributions explain the drug-resistance estimate above, "
+                "not the TB probability. The TB head reads imaging only, so "
+                "clinical features move its output by exactly 0.0 (docs/02 §2.2)."
+            )
 
         for caveat in doctor["caveats"]:
             st.warning(caveat)

@@ -40,6 +40,11 @@ __all__ = [
     "fit_clinical",
     "CLINICAL_NUMERIC",
     "CLINICAL_CATEGORICAL",
+    "GENOMIC_CATEGORICAL",
+    "GENOMIC_NUMERIC",
+    "GENOMIC_LEAKY",
+    "fit_genomic",
+    "encode_genomic",
     "RESISTANT",
     "SENSITIVE",
     "build_tbportals",
@@ -60,6 +65,37 @@ CLINICAL_CATEGORICAL: tuple[str, ...] = (
     "case_definition",
     "education",
     "employment",
+)
+
+#: Genomic fields safe to use as features for the resistance head. These are
+#: strain phylogeny and a count of variants unrelated to resistance - biology
+#: upstream of the phenotype rather than the phenotype restated. Lineage 2
+#: (Beijing) is well documented as associated with resistance, so these are
+#: legitimate predictors, not shortcuts.
+GENOMIC_CATEGORICAL: tuple[str, ...] = (
+    "main_lineage",
+    "sub_lineage",
+    "spoligotype_lineage",
+)
+
+#: Numeric genomic fields. Each gains a companion ``<name>_missing`` flag.
+GENOMIC_NUMERIC: tuple[str, ...] = ("num_other_variants",)
+
+#: Genomic fields that leak the resistance label and must never become
+#: features. Measured over the 9,333 sequenced isolates:
+#: ``num_drug_resistant_variants`` has median 0 for Sensitive against 8 for
+#: XDR, which is very nearly the label itself; ``drug_resistance_type`` is the
+#: label restated in other words; and every per-drug column names the specific
+#: resistance-conferring mutation, such as ``rpoB_p.Ser450Leu`` for rifampicin.
+#: They are kept in the manifest for auditing and excluded from the matrix.
+GENOMIC_LEAKY: tuple[str, ...] = (
+    "drug_resistance_type",
+    "num_drug_resistant_variants",
+    "type_of_resistance",
+    "ethambutol", "isoniazid", "rifampicin", "streptomycin", "pyrazinamide",
+    "amikacin", "capreomycin", "cycloserine", "kanamycin", "bedaquiline",
+    "clofazimine", "delamanid", "ethionamide", "levofloxacin", "linezolid",
+    "moxifloxacin", "para_aminosalicylic_acid",
 )
 
 #: Resistance categories treated as the positive class for Head B.
@@ -177,21 +213,36 @@ def _as_levels(series: pd.Series) -> pd.Series:
     return out.replace({"nan": "__unknown", "<NA>": "__unknown", "none": "__unknown", "": "__unknown"})
 
 
-def fit_clinical(df: pd.DataFrame) -> ClinicalEncoding:
-    """Learn the clinical encoding from the training split.
+def _fit_fields(
+    df: pd.DataFrame,
+    numeric: tuple[str, ...],
+    categorical: tuple[str, ...],
+    min_level_count: int = 1,
+) -> ClinicalEncoding:
+    """Learn an encoding for an arbitrary set of fields.
+
+    Shared by the clinical and genomic encoders, which differ only in which
+    columns they read and how aggressively rare levels are folded away.
 
     Args:
         df: Training rows only.
+        numeric: Numeric field names.
+        categorical: Categorical field names.
+        min_level_count: Categorical levels appearing fewer times than this in
+            the training split fold into ``__unknown``. Genomic lineage fields
+            have long tails - ``sub_lineage`` alone has 100 levels across
+            roughly 2,000 sequenced patients - and a one-hot column seen twice
+            in training is noise with a parameter attached.
 
     Returns:
-        A ``ClinicalEncoding`` to pass to :func:`encode_clinical`.
+        A ``ClinicalEncoding``.
     """
     medians: dict[str, float] = {}
     means: dict[str, float] = {}
     stds: dict[str, float] = {}
     columns: list[str] = []
 
-    for col in CLINICAL_NUMERIC:
+    for col in numeric:
         raw = pd.to_numeric(df[col], errors="coerce") if col in df else pd.Series(np.nan, index=df.index)
         med = raw.median()
         med = float(med) if pd.notna(med) else 0.0
@@ -203,16 +254,119 @@ def fit_clinical(df: pd.DataFrame) -> ClinicalEncoding:
         columns.extend([col, f"{col}_missing"])
 
     categories: dict[str, list[str]] = {}
-    for col in CLINICAL_CATEGORICAL:
+    for col in categorical:
         if col in df:
             vals = _as_levels(df[col])
-            levels = sorted(set(vals.tolist()) | {"__unknown"})
+            counts = vals.value_counts()
+            keep = {str(k) for k, n in counts.items() if n >= min_level_count}
+            levels = sorted(keep | {"__unknown"})
         else:
             levels = ["__unknown"]
         categories[col] = levels
         columns.extend([f"{col}_{lvl}" for lvl in levels])
 
     return ClinicalEncoding(columns, medians, means, stds, categories)
+
+
+def fit_clinical(df: pd.DataFrame) -> ClinicalEncoding:
+    """Learn the clinical encoding from the training split.
+
+    Args:
+        df: Training rows only.
+
+    Returns:
+        A ``ClinicalEncoding`` to pass to :func:`encode_clinical`.
+    """
+    return _fit_fields(df, CLINICAL_NUMERIC, CLINICAL_CATEGORICAL)
+
+
+def fit_genomic(df: pd.DataFrame, min_level_count: int = 20) -> ClinicalEncoding:
+    """Learn the genomic encoding from the training split.
+
+    Only the fields in :data:`GENOMIC_CATEGORICAL` and :data:`GENOMIC_NUMERIC`
+    are read. Everything in :data:`GENOMIC_LEAKY` is excluded by construction -
+    those columns are the resistance label in other clothing, and the whole
+    point of this branch is to predict resistance.
+
+    Args:
+        df: Training rows only.
+        min_level_count: Minimum occurrences for a lineage level to get its own
+            column. Default 20, which keeps the handful of lineages that carry
+            real sample weight and folds the long tail into ``__unknown``.
+
+    Returns:
+        A ``ClinicalEncoding`` to pass to :func:`encode_genomic`.
+    """
+    return _fit_fields(df, GENOMIC_NUMERIC, GENOMIC_CATEGORICAL, min_level_count)
+
+
+def _encode_fields(
+    df: pd.DataFrame,
+    enc: ClinicalEncoding,
+    numeric: tuple[str, ...],
+    categorical: tuple[str, ...],
+) -> tuple[np.ndarray, list[str]]:
+    """Encode an arbitrary field set against a fitted encoding.
+
+    Args:
+        df: Rows to encode.
+        enc: The fitted encoding.
+        numeric: Numeric field names, in the order they were fitted.
+        categorical: Categorical field names, in the order they were fitted.
+
+    Returns:
+        Tuple of the ``(n_rows, n_features)`` float32 matrix and the feature
+        names in column order.
+    """
+    blocks: list[np.ndarray] = []
+
+    for col in numeric:
+        raw = pd.to_numeric(df[col], errors="coerce") if col in df else pd.Series(np.nan, index=df.index)
+        missing = raw.isna().to_numpy(dtype=np.float32)
+        filled = raw.fillna(enc.medians[col]).astype(np.float64)
+        scaled = (filled - enc.means[col]) / enc.stds[col]
+        blocks.append(scaled.to_numpy(dtype=np.float32)[:, None])
+        blocks.append(missing[:, None])
+
+    for col in categorical:
+        levels = enc.categories[col]
+        vals = _as_levels(df[col]) if col in df else pd.Series("__unknown", index=df.index)
+        # A level unseen in training, or too rare to have earned a column,
+        # folds into __unknown rather than widening the matrix.
+        vals = vals.where(vals.isin(levels), "__unknown")
+        onehot = np.zeros((len(df), len(levels)), dtype=np.float32)
+        index = {lvl: i for i, lvl in enumerate(levels)}
+        for r, v in enumerate(vals.to_numpy()):
+            onehot[r, index.get(str(v), index["__unknown"])] = 1.0
+        blocks.append(onehot)
+
+    matrix = np.concatenate(blocks, axis=1).astype(np.float32) if blocks else np.zeros((len(df), 0), np.float32)
+    return matrix, list(enc.columns)
+
+
+def encode_genomic(
+    df: pd.DataFrame, encoding: ClinicalEncoding | None = None
+) -> tuple[np.ndarray, list[str]]:
+    """Turn raw genomic columns into a dense float matrix.
+
+    Rows for patients without sequencing encode as median-imputed numerics with
+    their missing flag set and ``__unknown`` lineage, which is correct: the
+    dataset masks the genomic modality out for those patients anyway, so the
+    values are never read. What matters is that patients *with* sequencing get
+    their real lineage and variant count instead of the constant zero this
+    branch was fed before.
+
+    Args:
+        df: Rows to encode.
+        encoding: A fitted encoding from :func:`fit_genomic`. When ``None``,
+            one is fitted on ``df`` itself, correct only for training rows.
+
+    Returns:
+        Tuple of the ``(n_patients, n_features)`` float32 matrix and the
+        feature names in column order.
+    """
+    enc = encoding or fit_genomic(df)
+    return _encode_fields(df, enc, GENOMIC_NUMERIC, GENOMIC_CATEGORICAL)
 
 
 def encode_clinical(
@@ -239,33 +393,7 @@ def encode_clinical(
         of feature names in column order.
     """
     enc = encoding or fit_clinical(df)
-    blocks: list[np.ndarray] = []
-
-    for col in CLINICAL_NUMERIC:
-        raw = pd.to_numeric(df[col], errors="coerce") if col in df else pd.Series(np.nan, index=df.index)
-        missing = raw.isna().to_numpy(dtype=np.float32)
-        filled = raw.fillna(enc.medians[col]).astype(np.float64)
-        scaled = (filled - enc.means[col]) / enc.stds[col]
-        blocks.append(scaled.to_numpy(dtype=np.float32)[:, None])
-        blocks.append(missing[:, None])
-
-    for col in CLINICAL_CATEGORICAL:
-        levels = enc.categories[col]
-        if col in df:
-            vals = _as_levels(df[col])
-        else:
-            vals = pd.Series("__unknown", index=df.index)
-        # A level unseen in training folds into __unknown rather than adding
-        # a column, which would change the matrix width between splits.
-        vals = vals.where(vals.isin(levels), "__unknown")
-        onehot = np.zeros((len(df), len(levels)), dtype=np.float32)
-        index = {lvl: i for i, lvl in enumerate(levels)}
-        for r, v in enumerate(vals.to_numpy()):
-            onehot[r, index.get(str(v), index["__unknown"])] = 1.0
-        blocks.append(onehot)
-
-    matrix = np.concatenate(blocks, axis=1).astype(np.float32) if blocks else np.zeros((len(df), 0), np.float32)
-    return matrix, list(enc.columns)
+    return _encode_fields(df, enc, CLINICAL_NUMERIC, CLINICAL_CATEGORICAL)
 
 
 def build_tbportals(
@@ -351,7 +479,9 @@ def build_tbportals(
         gen = pd.read_csv(genomics_csv, low_memory=False)
         first = gen.drop_duplicates("condition_id").set_index(gen.drop_duplicates("condition_id").condition_id.astype(str))
         out["has_genomic"] = out.condition_id.isin(first.index).astype(int)
-        for col in ("main_lineage", "drug_resistance_type", "num_drug_resistant_variants"):
+        # Safe features, plus the leaky columns for auditing only.
+        for col in (*GENOMIC_CATEGORICAL, *GENOMIC_NUMERIC,
+                    "drug_resistance_type", "num_drug_resistant_variants"):
             if col in first:
                 out[col] = out.condition_id.map(first[col])
     else:

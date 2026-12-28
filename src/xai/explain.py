@@ -6,7 +6,9 @@ Three technical explainers:
 * **Slice-wise Grad-CAM** over the CT encoder, reduced to the most salient
   axial slices - a 3-D heat map is not something a clinician can read, but
   "these four slices drove the decision" is.
-* **SHAP** over the clinical MLP, giving a signed contribution per feature.
+* **Gradient attribution** over the clinical MLP - gradient x (input - baseline),
+  giving a signed contribution per feature. Not SHAP; see
+  :func:`clinical_attribution` for why the name was dropped.
 
 Plus the thing that actually makes an explanation useful: the gate weights.
 The model already emits, per patient, how much each modality contributed. That
@@ -32,7 +34,7 @@ __all__ = [
     "Evidence",
     "cxr_gradcam",
     "ct_gradcam_slices",
-    "clinical_shap",
+    "clinical_attribution",
     "collect_evidence",
     "explain_for_doctor",
     "explain_for_patient",
@@ -66,7 +68,9 @@ class Evidence:
         cxr_cam: ``(224, 224)`` saliency map in [0, 1], or ``None``.
         ct_slices: List of ``(slice_index, score)`` for the most salient axial
             slices, or ``None``.
-        clinical: Feature name to signed SHAP contribution, or ``None``.
+        clinical: Feature name to signed contribution, or ``None``. Attributed
+            against the **resistance** head, which is the only head that reads
+            clinical features at all.
         quality: IQA verdict for the X-ray, if one was screened.
         quality_reasons: Why the gate flagged or rejected the image.
     """
@@ -254,19 +258,33 @@ def ct_gradcam_slices(
     return volume, [(int(i), float(per_slice[i])) for i in order]
 
 
-def clinical_shap(
+def clinical_attribution(
     model: nn.Module,
     clinical: torch.Tensor,
     background: torch.Tensor,
     feature_names: Sequence[str],
-    head: str = "tb",
+    head: str = "resistance",
     target_class: int = 1,
 ) -> dict[str, float]:
     """Signed per-feature contributions for the clinical branch.
 
-    Uses a gradient-times-difference-from-background attribution, which is
-    SHAP's ``GradientExplainer`` in spirit and avoids wrapping a multi-input
-    model in a library that expects a single tensor.
+    **This is not SHAP.** It is a gradient-times-difference-from-background
+    attribution against a single averaged reference - closer to Gradient *
+    (input - baseline) than to any Shapley value. It shares SHAP's additive
+    intent but none of its axioms: no sampling over coalitions, no efficiency
+    guarantee, one reference rather than a distribution. The earlier name,
+    ``clinical_shap``, overstated it; the ``shap`` package is not used here and
+    is not a dependency. The multi-input model returning a dataclass is what
+    made the library awkward, and that is a reason to be honest about the
+    substitute rather than to borrow its name.
+
+    **The head matters.** The TB head reads imaging only (see
+    ``fusion.TB_MODALITIES``), so a clinical attribution against it is exactly
+    zero for every feature - which was measured, and was being rendered as an
+    empty "clinical drivers" panel rather than as an explanation that the
+    question does not apply. ``head`` therefore defaults to ``resistance``,
+    which does read clinical features, and asking for a head that cannot see
+    them raises instead of returning a row of zeros.
 
     Args:
         model: A ``MultimodalTBNet``.
@@ -282,8 +300,16 @@ def clinical_shap(
         first.
 
     Raises:
-        ValueError: If shapes disagree with ``feature_names``.
+        ValueError: If shapes disagree with ``feature_names``, or if ``head``
+            cannot read clinical features at all.
     """
+    allowed = getattr(model, "tb_modalities", ("cxr", "ct", "clinical", "genomic"))
+    if head == "tb" and "clinical" not in allowed:
+        raise ValueError(
+            "the TB head does not read clinical features, so every attribution "
+            f"against it is zero; this model's TB head reads {tuple(allowed)}. "
+            "Use head='resistance', or train with --tb-modalities including clinical."
+        )
     if clinical.shape[0] != 1:
         raise ValueError(f"expected one sample, got {clinical.shape[0]}")
     if clinical.shape[1] != len(feature_names):
@@ -369,9 +395,13 @@ def collect_evidence(
     cam = cxr_gradcam(model, cxr) if cxr is not None else None
     slices = ct_gradcam_slices(model, ct)[1] if ct is not None else None
 
-    shap_values = None
+    # Attribute against the resistance head, the one that reads clinical
+    # features. Against the TB head every contribution is identically zero.
+    attribution = None
     if clinical is not None and feature_names is not None and background is not None:
-        shap_values = clinical_shap(model, clinical, background, feature_names)
+        attribution = clinical_attribution(
+            model, clinical, background, feature_names, head="resistance"
+        )
 
     return Evidence(
         tb_prob=float(pred["tb_prob"][0, 1]),
@@ -381,7 +411,7 @@ def collect_evidence(
         resistance_gate=resistance_gate,
         cxr_cam=cam,
         ct_slices=slices,
-        clinical=shap_values,
+        clinical=attribution,
         quality=quality,
         quality_reasons=tuple(quality_reasons),
     )
@@ -394,13 +424,20 @@ def explain_for_doctor(evidence: Evidence, top_features: int = 5) -> dict[str, o
     and the strongest clinical drivers - signed, so a protective factor reads
     as protective rather than merely "important".
 
+    The clinical drivers are returned as ``resistance_drivers``, not as
+    ``clinical_drivers``, and that naming is deliberate. They are attributed
+    against the resistance head, because the TB head cannot read clinical
+    features (§2.2). Listing them beside the TB probability under a neutral
+    name is how the bug in §4.1 misled a reader the first time: the number was
+    correct for a head nobody realised it belonged to.
+
     Args:
         evidence: Output of :func:`collect_evidence`.
         top_features: How many clinical features to list.
 
     Returns:
         Dict with ``headline``, ``probability``, ``uncertainty``,
-        ``modality_contributions``, ``clinical_drivers``, ``resistance``,
+        ``modality_contributions``, ``resistance_drivers``, ``resistance``,
         ``image_quality`` and ``caveats``.
     """
     used = {k: v for k, v in evidence.gate.items() if v > 1e-6}
@@ -433,7 +470,7 @@ def explain_for_doctor(evidence: Evidence, top_features: int = 5) -> dict[str, o
         "probability": round(evidence.tb_prob, 4),
         "uncertainty": None if not np.isfinite(evidence.tb_uncertainty) else round(evidence.tb_uncertainty, 4),
         "modality_contributions": {k: round(v, 3) for k, v in sorted(used.items(), key=lambda kv: -kv[1])},
-        "clinical_drivers": drivers,
+        "resistance_drivers": drivers,
         "ct_salient_slices": [i for i, _ in (evidence.ct_slices or [])],
         "resistance": (
             None

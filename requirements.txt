@@ -1,7 +1,6 @@
 # Verified working together on 2026-12-17 (Python 3.11.9, Win11, RTX 3050 6GB)
 # torch/torchvision come from the CUDA 13.0 channel:
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
-
 torch==2.14.1+cu130
 torchvision==0.29.1+cu130
 pydicom==3.0.2
@@ -11,8 +10,15 @@ numpy==2.4.1
 scikit-learn==1.9.1
 matplotlib==3.10.8
 opencv-python-headless==5.1.0
-shap==0.51.0
-flwr==1.46.0
+# Two dependencies were listed for most of the build and never imported once.
+# Both are omitted rather than installed, because listing them implied
+# integrations that do not exist. See the divergence table at the top of
+# PLAN.md.
+#   shap  - clinical attribution is gradient x (input - baseline), computed in
+#           src/xai/explain.py:clinical_attribution. A first-order
+#           approximation of the same quantity; calling it SHAP was a misnomer.
+#   flwr  - the federated loop in src/train.py is a custom sequential
+#           simulation on one GPU, not a Flower deployment.
 streamlit==1.68.0
 tqdm==4.70.2
 grad-cam==1.5.7   # note: GradCAM.__call__ requires `targets` positionally

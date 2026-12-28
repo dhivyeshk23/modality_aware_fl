@@ -1,0 +1,100 @@
+{
+  "sizes": {
+    "train": 75,
+    "val": 21,
+    "test": 42
+  },
+  "patient_overlap": {
+    "train|val": [],
+    "train|test": [],
+    "val|test": []
+  },
+  "patient_overlap_counts": {
+    "train|val": 0,
+    "train|test": 0,
+    "val|test": 0
+  },
+  "file_overlap_counts": {
+    "cxr_path:train|val": 0,
+    "cxr_path:train|test": 0,
+    "cxr_path:val|test": 0,
+    "cxr_path:repeated_rows": 0,
+    "ct_path:train|val": 0,
+    "ct_path:train|test": 0,
+    "ct_path:val|test": 0,
+    "ct_path:repeated_rows": 0
+  },
+  "content": {
+    "n_test_hashed": 42,
+    "n_train_hashed": 96,
+    "radius": 8,
+    "confirm_correlation": 0.95,
+    "hash_candidates": 291,
+    "confirmed": 0,
+    "max_correlation": 0.9134,
+    "top_correlations": [
+      {
+        "test": "montgomery__MCUCXR_0058.npy",
+        "train": "montgomery__MCUCXR_0074.npy",
+        "bits": 8,
+        "corr": 0.9134
+      },
+      {
+        "test": "montgomery__MCUCXR_0142.npy",
+        "train": "montgomery__MCUCXR_0087.npy",
+        "bits": 6,
+        "corr": 0.9083
+      },
+      {
+        "test": "montgomery__MCUCXR_0228.npy",
+        "train": "montgomery__MCUCXR_0011.npy",
+        "bits": 8,
+        "corr": 0.9068
+      },
+      {
+        "test": "montgomery__MCUCXR_0194.npy",
+        "train": "montgomery__MCUCXR_0008.npy",
+        "bits": 7,
+        "corr": 0.9033
+      },
+      {
+        "test": "montgomery__MCUCXR_0316.npy",
+        "train": "montgomery__MCUCXR_0264.npy",
+        "bits": 3,
+        "corr": 0.9014
+      },
+      {
+        "test": "montgomery__MCUCXR_0255.npy",
+        "train": "montgomery__MCUCXR_0331.npy",
+        "bits": 3,
+        "corr": 0.9006
+      },
+      {
+        "test": "montgomery__MCUCXR_0081.npy",
+        "train": "montgomery__MCUCXR_0019.npy",
+        "bits": 7,
+        "corr": 0.8983
+      },
+      {
+        "test": "montgomery__MCUCXR_0375.npy",
+        "train": "montgomery__MCUCXR_0334.npy",
+        "bits": 5,
+        "corr": 0.897
+      },
+      {
+        "test": "montgomery__MCUCXR_0052.npy",
+        "train": "montgomery__MCUCXR_0053.npy",
+        "bits": 3,
+        "corr": 0.8947
+      },
+      {
+        "test": "montgomery__MCUCXR_0003.npy",
+        "train": "montgomery__MCUCXR_0085.npy",
+        "bits": 7,
+        "corr": 0.8945
+      }
+    ],
+    "examples": []
+  },
+  "passed": true
+}

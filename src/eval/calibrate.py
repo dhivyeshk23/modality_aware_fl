@@ -42,6 +42,14 @@ class OperatingPoint:
         npv: Negative predictive value.
         accuracy: Overall accuracy.
         youden: Youden's J, ``sensitivity + specificity - 1``.
+        f1: Harmonic mean of precision and recall on the positive class.
+        balanced_accuracy: Mean of sensitivity and specificity, which is the
+            metric to read when the classes are unbalanced - plain accuracy
+            flatters a model that simply predicts the majority class.
+        tp: True positives, so the confusion matrix can be reconstructed.
+        fp: False positives.
+        fn: False negatives.
+        tn: True negatives.
         n_positive: TB-positive cases in the evaluation set.
         n_negative: TB-negative cases.
     """
@@ -53,8 +61,19 @@ class OperatingPoint:
     npv: float
     accuracy: float
     youden: float
+    f1: float
+    balanced_accuracy: float
+    tp: int
+    fp: int
+    fn: int
+    tn: int
     n_positive: int
     n_negative: int
+
+    @property
+    def confusion_matrix(self) -> list[list[int]]:
+        """``[[tn, fp], [fn, tp]]``, in scikit-learn's row-major order."""
+        return [[self.tn, self.fp], [self.fn, self.tp]]
 
     @property
     def meets_who(self) -> bool:
@@ -65,6 +84,7 @@ class OperatingPoint:
         """Flatten for JSON, including the WHO verdict."""
         d: dict[str, float | int | bool] = dict(asdict(self))
         d["meets_who"] = self.meets_who
+        d["confusion_matrix"] = self.confusion_matrix  # type: ignore[assignment]
         return d
 
 
@@ -101,6 +121,13 @@ def metrics_at(probs: np.ndarray, labels: np.ndarray, threshold: float) -> Opera
 
     sens = safe(tp, tp + fn)
     spec = safe(tn, tn + fp)
+    prec = safe(tp, tp + fp)
+    f1 = (
+        float(2 * prec * sens / (prec + sens))
+        if (prec == prec and sens == sens and (prec + sens) > 0)
+        else float("nan")
+    )
+    balanced = float((sens + spec) / 2) if (sens == sens and spec == spec) else float("nan")
     return OperatingPoint(
         threshold=float(threshold),
         sensitivity=sens,
@@ -109,6 +136,9 @@ def metrics_at(probs: np.ndarray, labels: np.ndarray, threshold: float) -> Opera
         npv=safe(tn, tn + fn),
         accuracy=safe(tp + tn, len(labels)),
         youden=(sens + spec - 1.0) if np.isfinite(sens) and np.isfinite(spec) else float("nan"),
+        f1=f1,
+        balanced_accuracy=balanced,
+        tp=tp, fp=fp, fn=fn, tn=tn,
         n_positive=int(pos.sum()),
         n_negative=int(neg.sum()),
     )

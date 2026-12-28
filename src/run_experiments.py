@@ -35,7 +35,13 @@ import torch
 from torch.utils.data import DataLoader
 
 from .data.dataset import TBDataset, collate, make_clients
-from .data.manifest import encode_clinical, fit_clinical, save_encoding
+from .data.manifest import (
+    encode_clinical,
+    encode_genomic,
+    fit_clinical,
+    fit_genomic,
+    save_encoding,
+)
 from .models.encoders import CTEncoder, CXREncoder, ClinicalEncoder, GenomicEncoder
 from .models.fusion import MultimodalTBNet
 from .train import TrainConfig, class_weights, evaluate, run_centralised, run_federated
@@ -173,9 +179,15 @@ def build_within_source_splits(
 
 
 def _loader(
-    frame: pd.DataFrame, enc, cxr_dir: Path, ct_dir: Path, batch_size: int, augment: bool
+    frame: pd.DataFrame,
+    enc,
+    cxr_dir: Path,
+    ct_dir: Path,
+    batch_size: int,
+    augment: bool,
+    genomic_enc=None,
 ) -> DataLoader:
-    """Build a loader for one frame using a shared clinical encoding.
+    """Build a loader for one frame using shared feature encodings.
 
     Args:
         frame: Manifest rows.
@@ -184,12 +196,17 @@ def _loader(
         ct_dir: CT cache.
         batch_size: Batch size.
         augment: Whether to augment and shuffle.
+        genomic_enc: Fitted genomic encoding. When ``None`` the dataset falls
+            back to a single zero column, which is what it did for every run
+            before this was wired up - the genomic encoder was being trained on
+            a constant. Pass one.
 
     Returns:
         A ``DataLoader`` over the frame.
     """
     x, _ = encode_clinical(frame, enc)
-    ds = TBDataset(frame, cxr_dir, ct_dir, clinical=x, augment=augment)
+    g = encode_genomic(frame, genomic_enc)[0] if genomic_enc is not None else None
+    ds = TBDataset(frame, cxr_dir, ct_dir, clinical=x, genomic=g, augment=augment)
     return DataLoader(ds, batch_size=batch_size, shuffle=augment, collate_fn=collate)
 
 
@@ -288,6 +305,7 @@ def missing_modality_sweep(
     cfg: TrainConfig,
     rates: tuple[float, ...] = (0.0, 0.25, 0.5, 0.8),
     seed: int = 0,
+    genomic_enc=None,
 ) -> list[dict[str, float]]:
     """Measure degradation as modalities are withheld at inference.
 
@@ -304,6 +322,8 @@ def missing_modality_sweep(
         cfg: Training configuration, for device and loss settings.
         rates: Fractions of patients to strip the X-ray from.
         seed: Random seed for which patients lose their image.
+        genomic_enc: Fitted genomic encoding, so the sweep encodes features the
+            same way training did.
 
     Returns:
         One record per rate with ``rate``, ``tb_auc`` and ``tb_acc``.
@@ -317,7 +337,8 @@ def missing_modality_sweep(
             idx = rng.choice(len(dropped), int(len(dropped) * rate), replace=False)
             dropped.loc[dropped.index[idx], "cxr_path"] = ""
             dropped.loc[dropped.index[idx], "has_cxr"] = 0
-        loader = _loader(dropped, enc, cxr_dir, ct_dir, batch_size=32, augment=False)
+        loader = _loader(dropped, enc, cxr_dir, ct_dir, batch_size=32, augment=False,
+                         genomic_enc=genomic_enc)
         m = evaluate(model, loader, cfg)
         out.append({"rate": rate, "tb_auc": m.tb_auc, "tb_acc": m.tb_acc})
         print(f"    drop {rate:.0%}: auc {m.tb_auc:.4f}  acc {m.tb_acc:.4f}", flush=True)
@@ -347,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip", nargs="*", default=[], choices=["centralised", "modality_aware", "fedavg", "sweep"])
     ap.add_argument("--tb-modalities", nargs="+", default=["cxr", "ct"],
                     help="modalities the TB head may use; add 'clinical' to reproduce the leak ablation")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="seed for the split and for torch; vary it to measure run-to-run spread")
     ap.add_argument(
         "--within-source",
         action="store_true",
@@ -362,13 +385,22 @@ def main(argv: list[str] | None = None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
 
     manifest = pd.read_csv(a.manifest, low_memory=False)
+    torch.manual_seed(a.seed)
+    np.random.seed(a.seed)
     if a.within_source:
-        splits = build_within_source_splits(manifest, source=a.test_source)
+        splits = build_within_source_splits(manifest, source=a.test_source, seed=a.seed)
     else:
-        splits = build_splits(manifest, test_source=a.test_source)
+        splits = build_splits(manifest, test_source=a.test_source, seed=a.seed)
     enc = fit_clinical(splits["train"])
     clinical_dim = len(enc.columns)
     save_encoding(enc, a.out / "clinical_encoding.json")
+
+    # Genomic features: strain lineage and a count of non-resistance variants,
+    # fitted on training rows only. Everything in GENOMIC_LEAKY is excluded by
+    # construction, because those columns are the resistance label restated.
+    genomic_enc = fit_genomic(splits["train"])
+    genomic_dim = len(genomic_enc.columns)
+    save_encoding(genomic_enc, a.out / "genomic_encoding.json")
 
     print("=" * 70)
     kind = "within-source control" if a.within_source else "held-out test site"
@@ -383,19 +415,25 @@ def main(argv: list[str] | None = None) -> int:
         device="cuda" if torch.cuda.is_available() else "cpu",
     )
     weight = class_weights(splits["train"].label_tb.to_numpy(), cfg.device)
-    print(f"\nclinical features: {clinical_dim} | class weights: "
+    n_gen = int(pd.to_numeric(splits["train"].get("has_genomic", 0), errors="coerce").fillna(0).sum())
+    print(f"\nclinical features: {clinical_dim} | genomic features: {genomic_dim} "
+          f"({n_gen} sequenced patients in train) | class weights: "
           f"{None if weight is None else weight.cpu().numpy().round(3)} | device: {cfg.device}")
 
-    train_loader = _loader(splits["train"], enc, a.cxr_dir, a.ct_dir, a.batch_size, augment=True)
-    val_loader = _loader(splits["val"], enc, a.cxr_dir, a.ct_dir, a.batch_size, augment=False)
-    test_loader = _loader(splits["test"], enc, a.cxr_dir, a.ct_dir, a.batch_size, augment=False)
+    train_loader = _loader(splits["train"], enc, a.cxr_dir, a.ct_dir, a.batch_size,
+                           augment=True, genomic_enc=genomic_enc)
+    val_loader = _loader(splits["val"], enc, a.cxr_dir, a.ct_dir, a.batch_size,
+                         augment=False, genomic_enc=genomic_enc)
+    test_loader = _loader(splits["test"], enc, a.cxr_dir, a.ct_dir, a.batch_size,
+                          augment=False, genomic_enc=genomic_enc)
 
     tb_mods = tuple(a.tb_modalities)
     print(f"TB head modalities: {tb_mods}")
 
     def make_model() -> MultimodalTBNet:
         return MultimodalTBNet(
-            CXREncoder(), CTEncoder(), ClinicalEncoder(clinical_dim), GenomicEncoder(1),
+            CXREncoder(), CTEncoder(), ClinicalEncoder(clinical_dim),
+            GenomicEncoder(genomic_dim),
             tb_modalities=tb_mods,
         )
 
@@ -430,7 +468,8 @@ def main(argv: list[str] | None = None) -> int:
         mods, counts = _client_modalities(frame)
         client_mods[name] = mods
         client_counts[name] = counts
-        loaders[name] = _loader(frame, enc, a.cxr_dir, a.ct_dir, a.batch_size, augment=True)
+        loaders[name] = _loader(frame, enc, a.cxr_dir, a.ct_dir, a.batch_size,
+                                augment=True, genomic_enc=genomic_enc)
         pos = int(frame.label_tb.sum())
         print(f"  {name:14} n={len(frame):5d}  tb={pos:5d}  neg={len(frame) - pos:5d}  "
               f"modalities={sorted(mods)}")
@@ -453,7 +492,8 @@ def main(argv: list[str] | None = None) -> int:
         if ckpt.is_file():
             model.load_state_dict(torch.load(ckpt, map_location=cfg.device))
             results["missing_modality_sweep"] = missing_modality_sweep(
-                model, splits["test"], enc, a.cxr_dir, a.ct_dir, cfg
+                model, splits["test"], enc, a.cxr_dir, a.ct_dir, cfg,
+                genomic_enc=genomic_enc
             )
         else:
             print("  no checkpoint found; skipping")

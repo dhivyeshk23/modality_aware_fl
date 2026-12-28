@@ -97,7 +97,7 @@ def evaluate_checkpoint(
     Raises:
         FileNotFoundError: If the checkpoint is missing.
     """
-    from sklearn.metrics import roc_auc_score
+    from sklearn.metrics import average_precision_score, roc_auc_score
 
     ckpt = Path(ckpt)
     if not ckpt.is_file():
@@ -141,6 +141,11 @@ def evaluate_checkpoint(
     def auc(p: np.ndarray, y: np.ndarray) -> float:
         return float(roc_auc_score(y, p)) if len(np.unique(y)) > 1 else float("nan")
 
+    def auprc(p: np.ndarray, y: np.ndarray) -> float:
+        """Area under precision-recall. More informative than AUROC when the
+        positive class is rare and sensitivity is the weak point."""
+        return float(average_precision_score(y, p)) if len(np.unique(y)) > 1 else float("nan")
+
     per_source: dict[str, float] = {}
     arr = np.asarray(test_clients)
     for name in np.unique(arr):
@@ -154,6 +159,9 @@ def evaluate_checkpoint(
         "checkpoint": ckpt.name,
         "val_auc": auc(val_p, val_y),
         "test_auc": auc(test_p, test_y),
+        "val_auprc": auprc(val_p, val_y),
+        "test_auprc": auprc(test_p, test_y),
+        "test_positive_rate": float(np.mean(test_y == 1)),
         "per_source_auc": per_source,
         "threshold": threshold,
         "target_sensitivity": target_sensitivity,
@@ -285,10 +293,14 @@ def main(argv: list[str] | None = None) -> int:
         report["runs"][ckpt.stem] = result  # type: ignore[index]
         cal, dflt = result["calibrated"], result["at_default_threshold"]
         print(f"  {ckpt.stem}")
-        print(f"    AUC            val {result['val_auc']:.4f}   test {result['test_auc']:.4f}")
+        print(f"    AUROC          val {result['val_auc']:.4f}   test {result['test_auc']:.4f}")
+        print(f"    AUPRC          val {result['val_auprc']:.4f}   test {result['test_auprc']:.4f}"
+              f"   (positive rate {result['test_positive_rate']:.3f})")
         print(f"    at threshold 0.50    sens {dflt['sensitivity']:.3f}  spec {dflt['specificity']:.3f}")
         print(f"    at threshold {cal['threshold']:.3f}   sens {cal['sensitivity']:.3f}  "
-              f"spec {cal['specificity']:.3f}  ppv {cal['ppv']:.3f}  WHO-triage {'PASS' if cal['meets_who'] else 'fail'}")
+              f"spec {cal['specificity']:.3f}  ppv {cal['ppv']:.3f}  f1 {cal['f1']:.3f}  "
+              f"bal-acc {cal['balanced_accuracy']:.3f}  WHO-triage {'PASS' if cal['meets_who'] else 'fail'}")
+        print(f"      confusion [[tn,fp],[fn,tp]] = {cal['confusion_matrix']}")
         site = result["site_adapted"]  # type: ignore[index]
         print("    site-adapted (rank-based, no site labels):")
         for key in ("0.10", "0.20", "0.30", "0.50"):
