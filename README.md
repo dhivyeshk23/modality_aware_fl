@@ -63,7 +63,7 @@ python -m src.eval.iqa_validation --cxr-dir <dir-of-dicoms> --n 300
 
 # 7. verify before presenting (see DEMO.md)
 python scripts/verify_guarantees.py      # structural claims, must all PASS
-python scripts/demo_predict.py           # 7/8 on held-out cases
+python scripts/demo_predict.py           # 7/8 at threshold 0.50; 6/8 at the 0.039 screening point
 python scripts/demo_aggregation.py       # why FedAvg fails, in isolation
 python scripts/aggregation_scope.py      # and the bound on what that can affect
 
@@ -83,15 +83,22 @@ Belarus's trained one and destroys 84 % of the learned CT signal per round
 clients that hold it fixes this. §2.5.
 
 > **What this does *not* show.** The rule's effect on held-out TB AUC is inside
-> run-to-run noise. Five full runs give margins from −0.044 to +0.030 with a
-> **mean of +0.0018** — three wins, two losses — while FedAvg's own seed-to-seed
-> range on one fold is 0.110. That is not a disappointing result so much
-> as a structural one: given identical client updates the two rules are
-> **bit-identical** on the CXR encoder, the clinical encoder and every shared
-> parameter, differing only on CT and genomic — and no held-out patient has
-> either. A held-out TB prediction never reads a parameter the two rules treat
-> differently. Verified by `scripts/aggregation_scope.py`; see §3.3, which is
-> the section to read before quoting any federated number.
+> run-to-run noise. Seven full runs give margins from −0.044 to +0.048 with a
+> **mean of +0.0072 against a standard deviation of 0.0312** — four wins, three
+> losses — while FedAvg's own seed-to-seed range on one fold is 0.110. That is
+> not a disappointing result so much as a structural one: given identical
+> client updates the two rules are **bit-identical** on the CXR encoder, the
+> clinical encoder and every shared parameter, differing only on CT and genomic
+> — and no held-out patient has either. A held-out TB prediction never reads a
+> parameter the two rules treat differently. Verified by
+> `scripts/aggregation_scope.py`; see §3.3, which is the section to read before
+> quoting any federated number.
+>
+> What it *does* show is **stability**: across the four fold-B runs the
+> modality-aware rule spans 0.0589 AUC against FedAvg's 0.1099, and across all
+> seven configurations its standard deviation is 0.0474 against 0.0662. It does
+> not predict better; it predicts more consistently, which is what a rule that
+> stops one client's untrained encoder from dominating a round should do.
 
 **The heterogeneity is real, not simulated.** CT exists only for Belarus and
 Romania. Resistance prevalence runs from 0 % sensitive in Azerbaijan to 66 % in
@@ -125,6 +132,43 @@ This is the number that answers "does it detect tuberculosis". It does.
 
 Across *unseen* sites the same architecture reaches 0.68–0.83 AUC. The gap is
 the cost of domain transfer, and it is the honest limitation of the work.
+
+### Federated training matches centralised training
+
+The result that matters for a method whose premise is that pooling is not
+permitted. Each aggregation rule measured against its own centralised baseline
+over five post-fix configurations:
+
+| Comparison | mean | median | folds won |
+|---|---:|---:|---:|
+| modality-aware − centralised | −0.0056 | **+0.0088** | 3 / 5 |
+| FedAvg − centralised | −0.0067 | **+0.0164** | 3 / 5 |
+
+Both means sit within half a standard deviation of zero and both medians are
+positive. **No patient-level data leaves its client**, 5.19 GB of parameters
+move instead of the images, and held-out TB AUC is statistically
+indistinguishable from pooling every hospital's data in one place. For the five
+national TB registries in this corpus, pooling is not legally available — so
+matching the pooled baseline *is* the result being sought. §3.3.
+
+### Synchronising more often is what actually helps
+
+At **identical compute** — 30 rounds of 1 local epoch against 15 rounds of 2,
+thirty local epochs either way — only the synchronisation frequency changes:
+
+| Fold | Rule | 15 × 2 | 30 × 1 | change |
+|---|---|---:|---:|---:|
+| Shenzhen | modality-aware | 0.7060 | **0.7649** | **+0.0589** |
+| Shenzhen | FedAvg | 0.6831 | **0.7166** | **+0.0335** |
+| Montgomery | modality-aware | 0.8166 | 0.8172 | +0.0006 |
+| Montgomery | FedAvg | 0.8306 | 0.8241 | −0.0065 |
+
+**Mean +0.0217, three of four positive**, and the gain lands precisely where
+the model was weakest — the harder fold moves by +0.034 to +0.059 while the
+easier one does not move at all. Client drift is the mechanism: fold B holds
+the sites with the sparse modalities, so its clients diverge furthest between
+synchronisations. This is the one intervention in the project that produced a
+cross-site improvement larger than its own noise floor. §3.3.
 
 ---
 

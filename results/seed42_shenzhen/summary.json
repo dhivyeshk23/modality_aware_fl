@@ -348,5 +348,11 @@
       }
     },
     "seconds": 48.44712781906128
+  },
+  "train_modalities": {
+    "cxr": 363,
+    "ct": 0,
+    "clinical": 363,
+    "genomic": 0
   }
 }

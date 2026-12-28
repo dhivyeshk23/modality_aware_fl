@@ -629,5 +629,11 @@
       "tb_auc": 0.5803879310344827,
       "tb_acc": 0.5
     }
-  ]
+  ],
+  "train_modalities": {
+    "cxr": 8320,
+    "ct": 193,
+    "clinical": 4628,
+    "genomic": 1843
+  }
 }

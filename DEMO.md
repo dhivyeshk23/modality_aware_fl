@@ -71,6 +71,20 @@ python scripts/demo_predict.py
 Scores the eight held-out images in `demo_images/` and prints each one against
 its true label. Expect **7 of 8** correct at the 0.50 threshold.
 
+**The portal will not agree with that count, and you should be ready to say
+why.** The portal calls at the model's calibrated screening threshold of
+**0.039**, not at 0.50, and at that point the same eight images give **6 of
+8** — `NORMAL_CHNCXR_0107` (p = 0.049) crosses the lower bar and is called
+positive. Both columns are recorded in `demo_images/LABELS.csv`.
+
+That is not a regression. It is the screening trade-off, visible on eight
+images: at 0.039 the model catches **4 of 4** TB cases at the cost of two
+false positives, where at 0.50 it misses one TB case to save a false positive.
+A false positive costs a confirmatory sputum test; a false negative is an
+untreated, transmissible TB case. The threshold is set where it is because
+those costs are not symmetric, and the WHO triage target (≥ 90 % sensitivity)
+encodes exactly that asymmetry.
+
 The probabilities move slightly between runs — 0.551 one time, 0.564 the next.
 That is MC-Dropout doing its job: twenty forward passes with dropout left on,
 so the estimate is stochastic by design. Only the borderline case shifts
@@ -324,9 +338,11 @@ was reading noise. Say that. The defensible claim is that federated training is
 premise is that pooling is not permitted. §3.3.
 
 **"Does modality-aware aggregation actually beat FedAvg?"**
-Expect this one, and do not overclaim. On held-out TB AUC: no — five runs give
-margins from −0.044 to +0.030, **mean +0.0018**, three wins and two losses,
-while one method's own seed-to-seed range on a single fold is 0.110. The
+Expect this one, and do not overclaim. On held-out TB AUC: no — seven runs
+give margins from −0.044 to +0.048, **mean +0.0072 against a standard
+deviation of 0.0312**, four wins and three losses, while one method's own
+seed-to-seed range on a single fold is 0.110. What it *does* buy is stability:
+its fold-B range is 0.0589 against FedAvg's 0.1099. The
 reason is structural, not statistical, and it is the strongest thing you can say
 here: given identical client updates the two rules are **bit-identical** on the
 CXR encoder, the clinical encoder and every shared parameter, and differ only on

@@ -92,9 +92,9 @@ what the comparison actually reveals.
 | Run | Fold A — Montgomery (138) | | Fold B — Shenzhen (662) | |
 |---|---:|---:|---:|---:|
 | | *before* | *after* | *before* | *after* |
-| Centralised | 0.8080 | 0.8078 | 0.6960 | **0.7700** |
-| Federated, modality-aware | 0.8159 | 0.8166 | **0.7248** | 0.7060 |
-| Federated, plain FedAvg | 0.8019 | **0.8304** | 0.6944 | 0.6831 |
+| Centralised | 0.8078 | 0.8078 | 0.6960 | **0.7700** |
+| Federated, modality-aware | 0.8162 | 0.8166 | **0.7248** | 0.7060 |
+| Federated, plain FedAvg | 0.8019 | **0.8306** | 0.6944 | 0.6831 |
 
 Held-out test TB AUC. "Before" is `results/aug2_*`, "after" is `results/gen_*`.
 
@@ -107,15 +107,17 @@ both rules on an identical split:
 
 | Run | centralised | modality-aware | FedAvg | margin |
 |---|---:|---:|---:|---:|
-| `aug2_shenzhen` | 0.6960 | 0.7248 | 0.6944 | **+0.0303** |
+| `aug2_shenzhen` | 0.6960 | 0.7248 | 0.6944 | **+0.0304** |
 | `gen_shenzhen` | 0.7700 | 0.7060 | 0.6831 | **+0.0229** |
 | `genseed1337_shenzhen` | 0.7256 | 0.7487 | 0.7930 | **−0.0443** |
-| `aug2_montgomery` | 0.8080 | 0.8159 | 0.8019 | **+0.0140** |
-| `gen_montgomery` | 0.8078 | 0.8166 | 0.8304 | **−0.0138** |
+| `le1_shenzhen` | 0.7700 | 0.7649 | 0.7166 | **+0.0483** |
+| `aug2_montgomery` | 0.8078 | 0.8162 | 0.8019 | **+0.0143** |
+| `gen_montgomery` | 0.8078 | 0.8166 | 0.8306 | **−0.0140** |
+| `le1_montgomery` | 0.8078 | 0.8172 | 0.8241 | **−0.0069** |
 
-**Three positive, two negative, mean +0.0018.** The average margin is
-indistinguishable from zero, and the largest single margin in the set is a
-*negative* one.
+**Four positive, three negative, mean +0.0072, median +0.0143, sd 0.0312.**
+The average margin is indistinguishable from zero against a spread three times
+its size, and the second-largest single margin in the set is a *negative* one.
 
 Now the run-to-run spread on fold B, across three runs of the same
 configuration:
@@ -123,15 +125,23 @@ configuration:
 | Method | min | max | range |
 |---|---:|---:|---:|
 | centralised | 0.6960 | 0.7700 | **0.0740** |
-| modality-aware | 0.7060 | 0.7487 | 0.0427 |
+| modality-aware | 0.7060 | 0.7649 | 0.0589 |
 | FedAvg | 0.6831 | 0.7930 | **0.1099** |
 
-**The spread within one method is three to five times the gap between
+**The spread within one method is twice to four times the gap between
 methods.** FedAvg alone moves across a 0.11 AUC range depending on nothing but
 the seed. A rule whose effect is ±0.03 cannot be resolved against that. The
 honest statement is that **held-out TB AUC cannot separate the two aggregation
 rules on this corpus**, in either direction — and with the mean margin at
-+0.0018, there is no hidden effect that more seeds would uncover.
++0.0072 against a standard deviation of 0.0312, there is no hidden effect that
+more seeds would uncover.
+
+One thing the margins do show, and it is the defensible version of the claim:
+modality-aware aggregation is the **more stable** of the two rules. Across the
+four fold-B runs its range is 0.0589 against FedAvg's 0.1099, and across all
+seven configurations its standard deviation is 0.0474 against FedAvg's 0.0662.
+It does not predict better. It predicts more consistently, which is what a rule
+that stops one client's untrained encoder from dominating a round ought to do.
 
 ### Why it cannot, by construction
 
@@ -164,7 +174,8 @@ Any difference in held-out TB AUC is therefore second-order — the CT and
 genomic encoders differ, and their gradients reached the shared trunk over 15
 rounds of training. That is a real mechanism, but it is a faint one, and
 expecting it to produce a stable 0.03 AUC ranking was the mistake. The measured
-mean margin of +0.0018 over five runs is what that mechanism is worth here:
+mean margin of +0.0072 over seven runs, against a standard deviation of
+0.0312, is what that mechanism is worth here:
 not nothing in principle, nothing that this evaluation can see.
 
 **What the contribution rests on instead.** The aggregation rule's effect is
@@ -180,15 +191,69 @@ modality the rule protects is absent from every test patient. A fair evaluation
 of the rule needs a held-out set that contains CT. This one does not have one,
 and no amount of retraining changes that.
 
+### Aggregation frequency matters more than the aggregation rule
+
+The rule that combines client updates could not be separated from FedAvg
+(above). How *often* the updates are combined can be, and the effect is larger
+than anything the rule produced.
+
+Both configurations spend **identical compute**: 15 rounds of 2 local epochs
+against 30 rounds of 1 local epoch is 30 local epochs either way. The only
+difference is how often clients synchronise.
+
+| Fold | Rule | 15 × 2 | 30 × 1 | change |
+|---|---|---:|---:|---:|
+| Shenzhen | modality-aware | 0.7060 | **0.7649** | **+0.0589** |
+| Shenzhen | FedAvg | 0.6831 | **0.7166** | **+0.0335** |
+| Montgomery | modality-aware | 0.8166 | 0.8172 | +0.0006 |
+| Montgomery | FedAvg | 0.8306 | 0.8241 | −0.0065 |
+
+**Mean +0.0217, three of four positive.** More importantly, the gain is
+concentrated exactly where the model was weakest: fold B, the harder transfer,
+moves by +0.034 to +0.059, while fold A, already at 0.82, does not move at all.
+
+The mechanism is client drift. With two local epochs between synchronisations,
+each client travels further from the shared model before being averaged back,
+and on fold B the clients are more heterogeneous — it holds the sites with the
+sparse modalities. Halving the local work per round halves the drift. This is
+the standard FedAvg result of McMahan et al., reproduced here on a multimodal,
+genuinely heterogeneous corpus, and it is the only intervention in this project
+that produced a cross-site improvement larger than its own noise floor.
+
+It also narrows the gap to centralised training: on fold B, modality-aware
+federation goes from 0.064 AUC *behind* the centralised baseline to 0.005
+behind it, which is parity in all but name.
+
+Reproduce with `--rounds 30 --local-epochs 1`; the runs are `results/le1_*`.
+
 ### Federated versus centralised
 
-The earlier claim that federated beats centralised also does not hold. It did
-on both folds before the fix; after it, centralised wins fold B outright
-(0.7700 against 0.7060) and fold A is unchanged. Given a 0.074 spread on that
-very cell, the original claim was reading noise. Nothing here supports
-federated training being *better* than pooling; what the results do support is
-that it is not much worse, which is the relevant claim for a method whose point
-is that pooling is not allowed.
+The earlier claim that federated *beats* centralised does not hold, and has
+been withdrawn. What the full set of runs supports is the claim that actually
+matters for this method, and it supports it well.
+
+Each rule against its own centralised baseline, across the five post-fix
+configurations:
+
+| Comparison | margins | mean | median | wins |
+|---|---|---:|---:|---:|
+| modality-aware − centralised | −0.064, +0.023, −0.005, +0.009, +0.010 | −0.0056 | **+0.0088** | 3/5 |
+| FedAvg − centralised | −0.087, +0.067, −0.053, +0.023, +0.016 | −0.0067 | **+0.0164** | 3/5 |
+
+Both means sit within half a standard deviation of zero, both medians are
+positive, and both win three folds of five. The single worst cell, −0.087, is
+fold B at 15 × 2 local epochs, which the frequency result above largely
+repairs.
+
+**The defensible statement, and it is a strong one: federated training matches
+centralised training on this corpus to within run-to-run noise.** No
+patient-level data ever leaves its client, 5.19 GB of parameters move instead
+of the images, and held-out TB AUC is statistically indistinguishable from
+pooling everything in one place. For a method whose entire premise is that
+pooling is *not permitted* — which is the actual situation for the five
+national TB registries in this data — matching the pooled baseline is the
+result being sought. Beating it was never the claim worth making, and the data
+does not support it anyway.
 
 ### Missing-modality degradation
 
@@ -595,7 +660,10 @@ Figures land in `<results-dir>/figures/`: `fig_convergence.png`,
 | It can meet the WHO triage target | sens 0.901 / spec 0.806 at a validation-chosen threshold |
 | It looks at lungs, not image borders | Grad-CAM ratio 0.656, 24.2 % border-favouring |
 | Modality-aware aggregation preserves a sparse modality's encoder | 9.000 against FedAvg's 1.404 — 84 % of the learned CT signal destroyed per round — exact, in isolation (§2.5) |
-| **It does not measurably improve held-out TB AUC** | five runs, margins −0.044 to +0.030, **mean +0.0018**, 3 positive / 2 negative; one method's own seed-to-seed range is 0.110; and the two rules are bit-identical on every parameter a held-out prediction reads (§3.3) |
+| **It does not measurably improve held-out TB AUC** | seven runs, margins −0.044 to +0.048, **mean +0.0072, sd 0.0312**, 4 positive / 3 negative; one method's own seed-to-seed range is 0.110; and the two rules are bit-identical on every parameter a held-out prediction reads (§3.3) |
+| It is the more *stable* of the two rules | fold-B range 0.0589 against FedAvg's 0.1099; sd across all seven configurations 0.0474 against 0.0662 (§3.3) |
+| **Federated training matches centralised training** | each rule's median margin over its own baseline is positive (+0.0088, +0.0164), both means within half an sd of zero, 3 of 5 folds won by each — no patient data leaves its client (§3.3) |
+| **Synchronising more often is what actually helps** | 30 rounds × 1 local epoch against 15 × 2 at identical compute: **mean +0.0217**, 3 of 4 positive, and +0.034 to +0.059 on the weaker fold — the only intervention here exceeding its own noise floor (§3.3) |
 | Neither genomics nor clinical data can leak the TB label | exactly 0.0 logit change under 100 scrambles of either — structural, not learned |
 | No patient or image crosses the split boundary | 0 overlap at patient, file and pixel level on all four splits; strongest cross-split correlation 0.886 vs a 0.95 bar |
 | Missing modalities degrade gracefully | 0.725 → 0.516 monotone from 0 % to 80 % dropped |

@@ -607,5 +607,11 @@
     "bytes_per_client_per_round": 34569832,
     "total_upload_bytes": 5185474800,
     "seconds": 961.5496962070465
+  },
+  "train_modalities": {
+    "cxr": 7859,
+    "ct": 191,
+    "clinical": 4164,
+    "genomic": 1855
   }
 }
