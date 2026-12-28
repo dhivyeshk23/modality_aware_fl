@@ -1,0 +1,35 @@
+{
+  "centralised": {
+    "checkpoint": "centralised.pt",
+    "n_with_ct": 30,
+    "n_with_ct_and_resistance_label": 29,
+    "mean_abs_change_tb_prob": 0.060814786702394485,
+    "mean_abs_change_resistance_prob": 0.026865839958190918,
+    "max_abs_change_resistance_prob": 0.12348872423171997,
+    "resistance_auc_with_ct": 0.6583333333333333,
+    "resistance_auc_without_ct": 0.6416666666666666,
+    "resistance_auc_delta": 0.01666666666666672
+  },
+  "federated_fedavg": {
+    "checkpoint": "federated_fedavg.pt",
+    "n_with_ct": 30,
+    "n_with_ct_and_resistance_label": 29,
+    "mean_abs_change_tb_prob": 0.0409792922437191,
+    "mean_abs_change_resistance_prob": 0.03607385605573654,
+    "max_abs_change_resistance_prob": 0.06328308582305908,
+    "resistance_auc_with_ct": 0.7083333333333333,
+    "resistance_auc_without_ct": 0.7083333333333333,
+    "resistance_auc_delta": 0.0
+  },
+  "federated_modality_aware": {
+    "checkpoint": "federated_modality_aware.pt",
+    "n_with_ct": 30,
+    "n_with_ct_and_resistance_label": 29,
+    "mean_abs_change_tb_prob": 0.04972239211201668,
+    "mean_abs_change_resistance_prob": 0.0284329354763031,
+    "max_abs_change_resistance_prob": 0.08722308278083801,
+    "resistance_auc_with_ct": 0.7250000000000001,
+    "resistance_auc_without_ct": 0.7250000000000001,
+    "resistance_auc_delta": 0.0
+  }
+}

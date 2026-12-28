@@ -25,7 +25,12 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from ..data.dataset import TBDataset, collate
-from ..data.manifest import encode_clinical, fit_clinical
+from ..data.manifest import (
+    encode_clinical,
+    encode_genomic,
+    fit_clinical,
+    fit_genomic,
+)
 from ..models.encoders import CTEncoder, CXREncoder, ClinicalEncoder, GenomicEncoder
 from ..models.fusion import MultimodalTBNet
 from ..run_experiments import build_splits, build_within_source_splits
@@ -74,6 +79,7 @@ def evaluate_checkpoint(
     device: str,
     tb_modalities: tuple[str, ...],
     target_sensitivity: float = 0.90,
+    genomic_enc=None,
 ) -> dict[str, object]:
     """Score one checkpoint with a validation-chosen threshold.
 
@@ -103,17 +109,29 @@ def evaluate_checkpoint(
     if not ckpt.is_file():
         raise FileNotFoundError(ckpt)
 
+    # Feature widths are read from the checkpoint, never assumed. Hardcoding
+    # GenomicEncoder(1) here is what silently broke this function once the
+    # genomic branch started carrying real features (docs/02 2.2b): every load
+    # raised a size mismatch, the caller logged it and wrote an empty report.
+    state = torch.load(ckpt, map_location=device)
+    if "model" in state and "encoders.cxr.net.conv1.weight" not in state:
+        state = state["model"]
     model = MultimodalTBNet(
         CXREncoder(pretrained=False), CTEncoder(),
-        ClinicalEncoder(len(enc.columns)), GenomicEncoder(1),
+        ClinicalEncoder(int(state["encoders.clinical.net.0.weight"].shape[1])),
+        GenomicEncoder(int(state["encoders.genomic.net.0.weight"].shape[1])),
         tb_modalities=tb_modalities,
     ).to(device)
-    model.load_state_dict(torch.load(ckpt, map_location=device))
+    model.load_state_dict(state)
 
     def loader(frame: pd.DataFrame) -> DataLoader:
         x, _ = encode_clinical(frame, enc)
+        # The genomic matrix must be passed explicitly. Omitting it makes
+        # TBDataset zero-fill a single column, which no longer even matches the
+        # encoder's input width - that mismatch is how this was found.
+        g = encode_genomic(frame, genomic_enc)[0] if genomic_enc is not None else None
         return DataLoader(
-            TBDataset(frame, cxr_dir, ct_dir, clinical=x, augment=False),
+            TBDataset(frame, cxr_dir, ct_dir, clinical=x, genomic=g, augment=False),
             batch_size=32, collate_fn=collate,
         )
 
@@ -181,6 +199,7 @@ def attention_audit(
     ct_dir: Path,
     device: str,
     limit: int = 120,
+    genomic_enc=None,
 ) -> dict[str, float]:
     """Measure where Grad-CAM attention falls across a sample of test images.
 
@@ -207,7 +226,8 @@ def attention_audit(
     from ..xai.explain import cxr_gradcam
 
     x, _ = encode_clinical(frame, enc)
-    ds = TBDataset(frame, cxr_dir, ct_dir, clinical=x, augment=False)
+    g = encode_genomic(frame, genomic_enc)[0] if genomic_enc is not None else None
+    ds = TBDataset(frame, cxr_dir, ct_dir, clinical=x, genomic=g, augment=False)
     n = min(limit, len(ds))
     step = max(1, len(ds) // n)
 
@@ -267,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         splits = build_splits(manifest, test_source=a.test_source)
     enc = fit_clinical(splits["train"])
+    genomic_enc = fit_genomic(splits["train"])
     tb_mods = tuple(a.tb_modalities)
 
     report: dict[str, object] = {
@@ -284,7 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     for ckpt in sorted(a.results.glob("*.pt")):
         try:
             result = evaluate_checkpoint(
-                ckpt, splits, enc, a.cxr_dir, a.ct_dir, device, tb_mods, a.target_sensitivity
+                ckpt, splits, enc, a.cxr_dir, a.ct_dir, device, tb_mods,
+                a.target_sensitivity, genomic_enc=genomic_enc
             )
         except Exception as exc:  # noqa: BLE001 - report and continue to the next
             print(f"  {ckpt.name}: FAILED — {type(exc).__name__}: {exc}")
@@ -327,7 +349,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         model.load_state_dict(state)
         model.to(device).eval()
-        att = attention_audit(model, splits["test"], enc, a.cxr_dir, a.ct_dir, device)
+        att = attention_audit(model, splits["test"], enc, a.cxr_dir, a.ct_dir, device,
+                              genomic_enc=genomic_enc)
         report["attention_audit"] = {"checkpoint": best, **att}
         if att.get("n"):
             print(f"  Grad-CAM attention ({best}, n={att['n']})")
@@ -346,6 +369,16 @@ def main(argv: list[str] | None = None) -> int:
     out = a.results / "report.json"
     out.write_text(json.dumps(report, indent=2, default=str))
     print(f"written: {out}")
+
+    # A report with no runs in it is a failure, not a result. Returning 0 here
+    # is how a stale empty report.json once passed for a finished evaluation:
+    # every checkpoint had failed to load and the only trace was a line of
+    # stdout in a log nobody re-read.
+    checkpoints = sorted(a.results.glob("*.pt"))
+    if checkpoints and not report["runs"]:
+        print(f"\nFAILED: {len(checkpoints)} checkpoint(s) present, none could be "
+              f"evaluated. See the per-checkpoint errors above.")
+        return 1
     return 0
 
 

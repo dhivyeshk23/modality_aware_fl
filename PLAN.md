@@ -18,6 +18,17 @@
 > **Headline:** 0.9176 test AUC within-source (sens 0.901 / spec 0.806, WHO
 > triage target met); 0.70–0.82 across unseen sites.
 >
+> **Where the build diverged from this plan.** This file is the plan as written
+> on 2026-12-17 and is kept unedited as a record of intent. Four things ended
+> up different, and the docs rather than this file are authoritative:
+>
+> | Planned here | Built | Why |
+> |---|---|---|
+> | SHAP (`DeepExplainer`) for clinical attribution | gradient × (input − baseline), in `src/xai/explain.py:clinical_attribution` | SHAP was never imported. The gradient method is a first-order approximation of the same quantity and needs no background dataset; calling it SHAP would have been a misnomer, so it is not. |
+> | Flower (`flwr`) for the federation | a hand-rolled sequential simulation in `src/fl/` and `src/train.py` | Clients are simulated in one process on one GPU, so the transport layer a framework provides buys nothing — and Flower's `Parameters` transport strips the `state_dict` keys that the modality-aware rule dispatches on. Full reasoning in **docs/02 §2.9**. `flwr` sat in `requirements.txt` for most of the build without a single import; it has been removed. |
+> | `src/xai/{gradcam,shap_clinical,role_explain}.py`, `src/fl/{client,server}.py`, `src/eval/{metrics,resource,bias_audit}.py`, `heads.py`, `notebooks/` | `src/xai/explain.py`, `src/fl/aggregation.py`, `src/eval/{report,calibrate,audit,leakage,iqa_validation,ct_contribution}.py`, heads folded into `fusion.py` | The split above fragmented code that is read together. No notebooks were written. |
+> | Clinical features feeding the TB head | TB head reads CXR + CT only (`TB_MODALITIES`) | Measured: clinical features alone predicted TB at AUC 1.0000, and the *missingness pattern alone* also at 1.0000, because TB Portals is the only all-positive source that records them. §1.6. |
+
 > **Honestly reported as not working:** CT carries no detectable signal at this
 > sample size (§3.4b); cross-site probability calibration fails (§3.5);
 > federation costs the resistance head 0.19 AUC (§3.4); stronger augmentation
@@ -207,8 +218,8 @@ torch 2.14.1+cu130, CUDA available, RTX 3050 sm_86 detected. Measured headroom w
 | 3D CT encoder (train) | batch 16, 64³ | 0.53 GB |
 
 Far more headroom than expected on 6 GB — batch 16 for CT is comfortable, and the
-original fear about the 3D branch was unfounded. Grad-CAM and SHAP `DeepExplainer`
-both verified against the real encoders.
+original fear about the 3D branch was unfounded. Grad-CAM was verified against the
+real encoders. SHAP was *not*: see the divergence note at the top of this file.
 
 > **grad-cam 1.5.7 API note:** `GradCAM.__call__` takes `targets` as a *required*
 > positional argument. Pass `targets=None` for the top predicted class.
@@ -265,7 +276,8 @@ Remaining for day 1:
 - Deliverable: FL vs centralised comparison, ablation table.
 
 ### Day 6 — Explainability + bias audit
-- Grad-CAM on CXR, 3D Grad-CAM slice-wise on CT, SHAP on clinical features.
+- Grad-CAM on CXR, 3D Grad-CAM slice-wise on CT, gradient-based attribution on
+  clinical features (planned as SHAP; see the divergence note).
 - **Bias audit (do not skip):** confirm Grad-CAM lands on lung fields, not on image
   borders, burned-in text or scanner artefacts. Report per-source accuracy. If a source
   is far easier than the others, say so in the report.
@@ -309,7 +321,7 @@ d:/final_yr_prj/
 │   ├── raw/          # downloads, one subfolder per source, never edited
 │   ├── interim/      # one CT part at a time, deleted after conversion
 │   └── processed/    # .npy caches + manifest.csv
-├── src/
+├── src/                 # PLANNED layout — the built layout differs, see below
 │   ├── data/         # preprocess_cxr.py, preprocess_ct.py, iqa.py, manifest.py
 │   ├── models/       # encoders.py, fusion.py, heads.py
 │   ├── fl/           # client.py, server.py, aggregation.py

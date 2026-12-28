@@ -159,6 +159,15 @@ That 0.22 gap is the shortcut failing to transfer.
    question. Train and test inside Shenzhen alone, where provenance is constant
    and therefore useless. See below.
 
+6. **Duplicate audit across the split boundary** (`src/eval/leakage.py`).
+   `tbdb` sources its TB images from NLM, and Shenzhen and Montgomery *are* NLM
+   collections, so a held-out test film could plausibly sit in training under a
+   different name — which would make the held-out score meaningless in the
+   opposite direction from the shortcut above. Audited at patient, file and
+   pixel level: **zero duplicates** in all four splits, strongest cross-split
+   correlation 0.886. §3.6b, which also explains why a hash-only version of
+   this check gives a false alarm on half the test set.
+
 ### Measured and rejected
 
 **Thorax cropping** (`crop_thorax`, default off). On this corpus it moved the

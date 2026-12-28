@@ -13,7 +13,7 @@ opencv-python-headless==5.1.0
 # Two dependencies were listed for most of the build and never imported once.
 # Both are omitted rather than installed, because listing them implied
 # integrations that do not exist. See the divergence table at the top of
-# PLAN.md.
+# PLAN.md, and docs/02 section 2.9 for the reasoning on flwr.
 #   shap  - clinical attribution is gradient x (input - baseline), computed in
 #           src/xai/explain.py:clinical_attribution. A first-order
 #           approximation of the same quantity; calling it SHAP was a misnomer.

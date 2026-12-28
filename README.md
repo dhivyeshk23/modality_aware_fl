@@ -14,7 +14,7 @@ a screening portal.
 | [docs/01-data-pipeline.md](docs/01-data-pipeline.md) | Sources, download sizing, conversion, the quality gate, and the critical data limitation |
 | [docs/02-architecture.md](docs/02-architecture.md) | Two-head design, gated fusion, modality-aware aggregation |
 | [docs/03-experiments.md](docs/03-experiments.md) | Results, calibration, and the bias audit |
-| [docs/04-explainability-and-portal.md](docs/04-explainability-and-portal.md) | Grad-CAM, SHAP, role-adaptive output, the portal |
+| [docs/04-explainability-and-portal.md](docs/04-explainability-and-portal.md) | Grad-CAM, clinical attribution, role-adaptive output, the portal |
 | [DEMO.md](DEMO.md) | how to verify everything works, and how to present it |
 
 If you read only one thing, read **§1.6** (source confounding) and **§3**
@@ -51,17 +51,23 @@ python -m src.run_experiments --within-source --test-source shenzhen \
     --epochs 25 --batch-size 24 --skip modality_aware fedavg sweep \
     --out results/within_shenzhen
 
-# 5. calibration, bias audit, attention audit and figures
+# 5. audit the splits for patient and image leakage (exits 1 on any overlap)
+python -m src.eval.leakage --test-source shenzhen   --out results/leakage/cross_shenzhen.json
+python -m src.eval.leakage --within-source --test-source shenzhen \
+    --out results/leakage/within_shenzhen.json
+
+# 6. calibration, bias audit, attention audit and figures
 python -m src.eval.report --results results/within_shenzhen --test-source shenzhen --within-source
 python -m src.eval.ct_contribution --results results/aug2_shenzhen --test-source shenzhen
 python -m src.eval.iqa_validation --cxr-dir <dir-of-dicoms> --n 300
 
-# 6. verify before presenting (see DEMO.md)
+# 7. verify before presenting (see DEMO.md)
 python scripts/verify_guarantees.py      # structural claims, must all PASS
 python scripts/demo_predict.py           # 7/8 on held-out cases
 python scripts/demo_aggregation.py       # why FedAvg fails, in isolation
+python scripts/aggregation_scope.py      # and the bound on what that can affect
 
-# 7. serve
+# 8. serve
 streamlit run app/portal.py --server.address localhost
 ```
 
@@ -72,18 +78,32 @@ streamlit run app/portal.py --server.address localhost
 **Modality-aware aggregation.** Plain FedAvg averages every client's copy of
 every encoder, weighted by patient count. In this data Ukraine has 6,508 CXR
 patients and **two** CT scans, so Ukraine's untrained CT encoder outvotes
-Belarus's trained one and destroys 84 % of the learned CT signal per round.
-Aggregating each modality only across the clients that hold it fixes this.
-See §2.5.
+Belarus's trained one and destroys 84 % of the learned CT signal per round
+(9.000 → 1.404, exact arithmetic). Aggregating each modality only across the
+clients that hold it fixes this. §2.5.
+
+> **What this does *not* show.** The rule's effect on held-out TB AUC is inside
+> run-to-run noise — it wins one fold and loses the other, by ±0.03, against a
+> between-run spread of up to 0.074. That is not a disappointing result so much
+> as a structural one: given identical client updates the two rules are
+> **bit-identical** on the CXR encoder, the clinical encoder and every shared
+> parameter, differing only on CT and genomic — and no held-out patient has
+> either. A held-out TB prediction never reads a parameter the two rules treat
+> differently. Verified by `scripts/aggregation_scope.py`; see §3.3, which is
+> the section to read before quoting any federated number.
 
 **The heterogeneity is real, not simulated.** CT exists only for Belarus and
 Romania. Resistance prevalence runs from 0 % sensitive in Azerbaijan to 66 % in
 Georgia. The missing-modality mechanism solves a problem the data has.
 
-**A structural guarantee, not a trained one.** Genomic data in TB Portals is
-*M. tuberculosis* isolate sequencing — it exists only for positives, so it
-leaks the TB label perfectly. The TB head is wired so genomics cannot reach it:
-scrambling those features moves the TB logits by exactly 0.0. §2.2.
+**A structural guarantee, not a trained one.** Two tabular modalities leak the
+TB label here, because TB Portals has no negative arm. Genomics is
+*M. tuberculosis* isolate sequencing, so it exists only for positives. Clinical
+fields leak through their *missingness* — `education` is recorded for 100 % of
+TB Portals patients and 0 % of everyone else, and the missingness pattern alone
+predicted TB at AUC 1.0000. The TB head is wired so neither can reach it:
+scrambling either set of features moves the TB logits by exactly 0.0, which is
+a property of the wiring that training cannot erode. §2.2.
 
 ---
 
@@ -95,14 +115,14 @@ information about the label — reaches:
 
 | | |
 |---|---|
-| Test AUC | **0.9176** (validation 0.9152, n = 199) |
+| Test AUC | **0.9172 ± 0.0105** over three seeds (0.9070 – 0.9279, n = 199) |
 | Operating point | **sensitivity 0.901 · specificity 0.806**, threshold chosen on validation |
 | WHO triage target (≥ 90 % / ≥ 70 %) | **met** |
 | Grad-CAM attention | ratio 0.656 — favours lung fields over image margins |
 
 This is the number that answers "does it detect tuberculosis". It does.
 
-Across *unseen* sites the same architecture reaches 0.70–0.82 AUC. The gap is
+Across *unseen* sites the same architecture reaches 0.68–0.83 AUC. The gap is
 the cost of domain transfer, and it is the honest limitation of the work.
 
 ---
@@ -120,6 +140,14 @@ reported as found rather than smoothed over:
   shows this is domain shift rather than the model being a dataset detector —
   but it bounds how far the cross-site numbers can be trusted.
 
+The converse worry — that held-out images also sit in training — was audited
+rather than assumed, and it was a live risk: `tbdb` sources its TB images from
+NLM, and Shenzhen and Montgomery *are* NLM collections. `src/eval/leakage.py`
+checks patient id, cached file path and pixel content across every split.
+**Zero duplicates at all three levels**, strongest cross-split correlation
+0.886 against a 0.95 bar. §3.6b — which also records why the first version of
+that audit, perceptual hashing alone, falsely flagged half the test set.
+
 Both follow from §1.6: TB Portals has no negative arm, so positives and
 negatives necessarily come from different institutions.
 
@@ -130,7 +158,9 @@ Two more, both stated plainly because they qualify the project's title:
   out changes resistance AUC by 0.000. The branch is correctly wired, gated,
   aggregated and measured — and honestly reported as contributing nothing at
   this sample size. §3.4b.
-- **Federation costs the drug-resistance head about 0.19 AUC** (0.88 → 0.68),
+- **Federation costs the drug-resistance head about 0.13 AUC** (0.92 → 0.78),
   because resistance prevalence runs from 0 % to 66 % sensitive across
   countries. Modality-aware aggregation does not help there — it fixes modality
-  skew, not label skew. §3.4.
+  skew, not label skew. §3.4. (It was 0.19 before the genomic branch was
+  repaired; live strain-lineage features lifted every federated resistance run
+  by 0.077–0.090 AUC, six of six.)

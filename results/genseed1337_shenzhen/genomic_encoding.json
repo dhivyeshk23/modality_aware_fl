@@ -1,0 +1,67 @@
+{
+  "columns": [
+    "num_other_variants",
+    "num_other_variants_missing",
+    "main_lineage___unknown",
+    "main_lineage_lineage2",
+    "main_lineage_lineage2;lineage4",
+    "main_lineage_lineage4",
+    "sub_lineage___unknown",
+    "sub_lineage_lineage2.2.1",
+    "sub_lineage_lineage4.1.2.1",
+    "sub_lineage_lineage4.2.1",
+    "sub_lineage_lineage4.2.1.1",
+    "sub_lineage_lineage4.3.3",
+    "sub_lineage_lineage4.8",
+    "spoligotype_lineage_Beijing",
+    "spoligotype_lineage_H1",
+    "spoligotype_lineage_LAM-RUS",
+    "spoligotype_lineage_LAM9",
+    "spoligotype_lineage_S",
+    "spoligotype_lineage_T1",
+    "spoligotype_lineage_T3",
+    "spoligotype_lineage_T4",
+    "spoligotype_lineage_Unknown",
+    "spoligotype_lineage_Ural-1",
+    "spoligotype_lineage___unknown"
+  ],
+  "medians": {
+    "num_other_variants": 37.0
+  },
+  "means": {
+    "num_other_variants": 36.077999745514695
+  },
+  "stds": {
+    "num_other_variants": 4.912717252835947
+  },
+  "categories": {
+    "main_lineage": [
+      "__unknown",
+      "lineage2",
+      "lineage2;lineage4",
+      "lineage4"
+    ],
+    "sub_lineage": [
+      "__unknown",
+      "lineage2.2.1",
+      "lineage4.1.2.1",
+      "lineage4.2.1",
+      "lineage4.2.1.1",
+      "lineage4.3.3",
+      "lineage4.8"
+    ],
+    "spoligotype_lineage": [
+      "Beijing",
+      "H1",
+      "LAM-RUS",
+      "LAM9",
+      "S",
+      "T1",
+      "T3",
+      "T4",
+      "Unknown",
+      "Ural-1",
+      "__unknown"
+    ]
+  }
+}

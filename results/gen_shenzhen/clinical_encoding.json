@@ -1,0 +1,96 @@
+{
+  "columns": [
+    "age_of_onset",
+    "age_of_onset_missing",
+    "bmi",
+    "bmi_missing",
+    "number_of_children",
+    "number_of_children_missing",
+    "number_of_daily_contacts",
+    "number_of_daily_contacts_missing",
+    "sex_Female",
+    "sex_Male",
+    "sex___unknown",
+    "case_definition_Chronic TB",
+    "case_definition_Failure",
+    "case_definition_Lost to follow up",
+    "case_definition_New",
+    "case_definition_Other",
+    "case_definition_Relapse",
+    "case_definition_Unknown",
+    "case_definition___unknown",
+    "education_Basic school (incl. primary)",
+    "education_College (bachelor)",
+    "education_Complete school (a-level, gymnasium)",
+    "education_Higher (university)",
+    "education_No education",
+    "education_Not Reported",
+    "education___unknown",
+    "employment_Disabled",
+    "employment_Employed",
+    "employment_Homemaker",
+    "employment_Not Reported",
+    "employment_Retired",
+    "employment_Self-employed",
+    "employment_Student",
+    "employment_Unemployed",
+    "employment_Unofficially employed",
+    "employment___unknown"
+  ],
+  "medians": {
+    "age_of_onset": 43.0,
+    "bmi": 20.4,
+    "number_of_children": 0.0,
+    "number_of_daily_contacts": 2.0
+  },
+  "means": {
+    "age_of_onset": 43.4004326250159,
+    "bmi": 20.51795393816007,
+    "number_of_children": 0.22191118462908768,
+    "number_of_daily_contacts": 2.0215040081435296
+  },
+  "stds": {
+    "age_of_onset": 10.420790680551747,
+    "bmi": 2.2259688279772005,
+    "number_of_children": 0.7031350816087276,
+    "number_of_daily_contacts": 0.9543783862688382
+  },
+  "categories": {
+    "sex": [
+      "Female",
+      "Male",
+      "__unknown"
+    ],
+    "case_definition": [
+      "Chronic TB",
+      "Failure",
+      "Lost to follow up",
+      "New",
+      "Other",
+      "Relapse",
+      "Unknown",
+      "__unknown"
+    ],
+    "education": [
+      "Basic school (incl. primary)",
+      "College (bachelor)",
+      "Complete school (a-level, gymnasium)",
+      "Higher (university)",
+      "No education",
+      "Not Reported",
+      "__unknown"
+    ],
+    "employment": [
+      "Disabled",
+      "Employed",
+      "Homemaker",
+      "Not Reported",
+      "Retired",
+      "Self-employed",
+      "Student",
+      "Unemployed",
+      "Unofficially employed",
+      "__unknown"
+    ]
+  }
+}

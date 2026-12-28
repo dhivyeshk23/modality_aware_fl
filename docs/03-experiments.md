@@ -36,6 +36,30 @@ AMP, RTX 3050 6 GB. A fold takes roughly 40 minutes.
 | **Shenzhen** | 199 | 0.9152 | **0.9176** | 0.752 | 0.908 |
 | Montgomery | 42 | 0.9722 | **0.8796** | 0.833 | 0.667 |
 
+### Repeated over three seeds
+
+A single run is an anecdote, so the Shenzhen control was repeated with three
+split-and-init seeds (`--seed 42 | 1337 | 7`):
+
+| Seed | test AUC | sens @ 0.5 | spec @ 0.5 | best val AUC |
+|---|---:|---:|---:|---:|
+| 42 | 0.9279 | 0.871 | 0.857 | 0.9152 |
+| 1337 | 0.9070 | 0.772 | 0.908 | 0.8844 |
+| 7 | 0.9166 | 0.802 | 0.867 | 0.9012 |
+| **mean ± sd** | **0.9172 ± 0.0105** | | | |
+
+Range 0.9070–0.9279 on 199 test cases. **The headline is therefore
+0.9172 ± 0.0105, not 0.9176** — the single-run figure sits inside the spread
+and was not misleading, but it was never as precise as four decimal places
+suggest.
+
+Note that seed 42 reports 0.9279 here against 0.9176 in the table above,
+despite being nominally the same run. Both figures are real. The genomic fix
+(docs/02 §2.2b) changed the genomic encoder's input width from 1 to 5 on this
+split, which changes how many random numbers the initialiser draws, which
+changes every weight downstream of it. A seed fixes a run only against
+identical code.
+
 Three things make this convincing:
 
 **Validation and test agree.** 0.9152 against 0.9176 on Shenzhen. There is no
@@ -61,26 +85,103 @@ is the reliable estimate.
 
 ## 3.3 Cross-site transfer
 
-Both folds, with the strengthened augmentation (`aug2_*`):
+Both folds, before and after the genomic-branch fix (docs/02 §2.2b). Both are
+shown because the fix changed the numbers and replacing them quietly would hide
+what the comparison actually reveals.
 
-| Run | Fold A — Montgomery (138) | Fold B — Shenzhen (662) |
+| Run | Fold A — Montgomery (138) | | Fold B — Shenzhen (662) | |
+|---|---:|---:|---:|---:|
+| | *before* | *after* | *before* | *after* |
+| Centralised | 0.8080 | 0.8078 | 0.6960 | **0.7700** |
+| Federated, modality-aware | 0.8159 | 0.8166 | **0.7248** | 0.7060 |
+| Federated, plain FedAvg | 0.8019 | **0.8304** | 0.6944 | 0.6831 |
+
+Held-out test TB AUC. "Before" is `results/aug2_*`, "after" is `results/gen_*`.
+
+### ⚠ The modality-aware margin does not survive this comparison
+
+Before the fix, modality-aware aggregation beat plain FedAvg on both folds, by
+0.014 and 0.030 AUC, and §3.10 claimed that as a result. After the fix it wins
+fold B by 0.023 and **loses fold A by 0.014**. Four measured margins:
+
+| Run | modality-aware − FedAvg |
+|---|---:|
+| `aug2_montgomery` | +0.0140 |
+| `gen_montgomery` | **−0.0138** |
+| `aug2_shenzhen` | +0.0303 |
+| `gen_shenzhen` | +0.0229 |
+
+Set that against the run-to-run spread, measured as the difference between two
+runs of the same configuration on the same fold:
+
+| Fold | Method | spread between runs |
+|---|---|---:|
+| Montgomery | centralised | 0.0002 |
+| Montgomery | modality-aware | 0.0006 |
+| Montgomery | FedAvg | 0.0284 |
+| Shenzhen | centralised | **0.0740** |
+| Shenzhen | modality-aware | 0.0187 |
+| Shenzhen | FedAvg | 0.0113 |
+
+**The between-run spread exceeds the between-method margin.** A rule whose
+effect is ±0.03 cannot be resolved against a measurement that moves by up to
+0.074 between runs. The honest statement is that **held-out TB AUC cannot
+separate the two aggregation rules on this corpus**, in either direction.
+
+### Why it cannot, by construction
+
+This is not bad luck, and it is worth stating precisely because it bounds what
+any amount of extra compute could show. `scripts/aggregation_scope.py` runs one
+aggregation round over the real client composition with identical client
+updates and compares the two rules parameter by parameter:
+
+| Parameter group | tensors | max \|FedAvg − modality-aware\| |
 |---|---:|---:|
-| Centralised | 0.8080 | 0.6960 |
-| **Federated, modality-aware** | **0.8162** | **0.7248** |
-| Federated, plain FedAvg | 0.8019 | 0.6944 |
+| `encoders.cxr` | 123 | **0.000** — identical |
+| `encoders.clinical` | 7 | **0.000** — identical |
+| shared: gates, both heads, missing tokens | 16 | **0.000** — identical |
+| `encoders.ct` | 12 | 0.440 — differs |
+| `encoders.genomic` | 7 | 0.320 — differs |
 
-**Modality-aware aggregation beats plain FedAvg on both folds**, by 0.014 and
-0.030 AUC. With the earlier mild augmentation the comparison was ambiguous —
-FedAvg won fold B by 0.004 — so the stronger augmentation is what made the
-contribution consistent in direction. The margin is small, and honestly so:
-only 221 of 9,593 patients (2.3 %) have CT, which is the modality the
-aggregation rule protects. The §2.5 unit test shows the mechanism's effect in
-isolation, where FedAvg destroys 84 % of the learned CT signal per round.
+Every client in this corpus holds CXR and clinical data, so for those encoders
+the modality-aware rule averages over the same clients with the same weights
+that FedAvg uses — the two are not merely close, they are bit-identical. They
+diverge only on CT and genomic, the two modalities some clients lack.
 
-Federated also beats centralised on both folds. That is not the usual direction
-and deserves a flag: with clients split by country, each local epoch sees a
-narrower slice of the data, which acts as a regulariser against the
-source shortcut that pooled training can exploit freely.
+Now look at what a held-out prediction reads. The TB head takes CXR and CT
+(§2.2), and **Shenzhen and Montgomery contain no CT at all** — 0 of 662 and 0
+of 138. So the forward pass on a test case runs through the CXR encoder, the
+learned missing-CT token, the TB gate and the TB head: four things the two
+rules aggregate *identically*. Not one parameter on the held-out prediction
+path is one the rules treat differently.
+
+Any difference in held-out TB AUC is therefore second-order — the CT and
+genomic encoders differ, and their gradients reached the shared trunk over 15
+rounds of training. That is a real mechanism, but it is a faint one, and
+expecting it to produce a stable 0.03 AUC ranking was the mistake.
+
+**What the contribution rests on instead.** The aggregation rule's effect is
+measured where it acts, on the CT encoder itself, and there it is exact rather
+than statistical: `scripts/demo_aggregation.py` shows Belarus training the CT
+encoder to 9.0 while Ukraine's untrained copy sits at 0.0, after which plain
+FedAvg yields **1.404** — 84 % of the learned signal destroyed — against
+**9.000** under modality-aware averaging. That is arithmetic, reproducible to
+the digit, and it does not depend on a held-out score. §2.5.
+
+The corpus simply cannot convert that into a screening result, because the
+modality the rule protects is absent from every test patient. A fair evaluation
+of the rule needs a held-out set that contains CT. This one does not have one,
+and no amount of retraining changes that.
+
+### Federated versus centralised
+
+The earlier claim that federated beats centralised also does not hold. It did
+on both folds before the fix; after it, centralised wins fold B outright
+(0.7700 against 0.7060) and fold A is unchanged. Given a 0.074 spread on that
+very cell, the original claim was reading noise. Nothing here supports
+federated training being *better* than pooling; what the results do support is
+that it is not much worse, which is the relevant claim for a method whose point
+is that pooling is not allowed.
 
 ### Missing-modality degradation
 
@@ -102,20 +203,43 @@ missingness pattern rather than the images (§1.5).
 Reported on validation, because the held-out sites are public collections with
 no resistance labels at all (`n_resistance = 0` on test).
 
-| Run | resistance AUC (validation, n ≈ 502) |
-|---|---:|
-| Centralised | **0.8788 – 0.8840** |
-| Federated, modality-aware | 0.6771 – 0.6863 |
-| Federated, plain FedAvg | 0.6967 – 0.7004 |
+**Every number previously in this section was produced with a dead genomic
+branch** — the encoder was fed a constant `0.0` for every patient (docs/02
+§2.2b). Both are reported:
 
-**Federation costs the resistance head about 0.19 AUC**, far more than it costs
-the TB head. The cause is visible in §1.3: resistance prevalence runs from 0 %
+| Run | Fold A — Montgomery | | Fold B — Shenzhen | |
+|---|---:|---:|---:|---:|
+| | *before* | *after* | *before* | *after* |
+| Centralised | 0.8840 | **0.9225** | 0.8788 | **0.9028** |
+| Federated, modality-aware | 0.6863 | **0.7765** | 0.6771 | **0.7769** |
+| Federated, plain FedAvg | 0.7004 | **0.7788** | 0.6967 | **0.7742** |
+
+Best validation resistance AUC, n ≈ 502.
+
+**Live genomics helps, and helps the federated runs most.** The gain is
++0.077 to +0.090 AUC federated against +0.024 to +0.039 centralised, and it is
+consistent across both folds and both aggregation rules — six of six runs
+improved, which is a far steadier signal than anything in §3.3. The asymmetry
+is explicable: pooled training already sees every site's imaging and clinical
+data, while a federated client sees only its own, and strain lineage is one of
+the few features that means the same thing at every site.
+
+The gate weights moved with it. On the fold-B modality-aware model, the
+resistance gate's weight on genomics went from 0.235 to **0.420** while
+clinical fell from 0.091 to 0.121 — but see §4.1b, because the dead branch was
+*already* receiving 0.235 while carrying no information at all. The gate weight
+is not what makes this result; the AUC is.
+
+**Federation still costs the resistance head**, now about 0.13 AUC (0.92 → 0.78
+on fold A, 0.90 → 0.78 on fold B) rather than the 0.19 reported before. The
+cause is unchanged and visible in §1.3: resistance prevalence runs from 0 %
 sensitive in Azerbaijan through 14 % in Ukraine to 66 % in Georgia. Each client
-therefore optimises against a different label distribution, and the averaged
-head lands between them. This is textbook non-IID label skew, and unlike the
-modality skew it is *not* addressed by modality-aware aggregation — that rule
-fixes which clients contribute to which encoder, not disagreement about the
-decision boundary.
+optimises against a different label distribution and the averaged head lands
+between them. This is textbook non-IID label skew, and unlike modality skew it
+is *not* addressed by modality-aware aggregation — that rule fixes which clients
+contribute to which encoder, not disagreement about the decision boundary.
+Consistent with that, the two rules are indistinguishable here too (0.7765 vs
+0.7788; 0.7769 vs 0.7742).
 
 A per-client personalisation layer, or FedProx-style proximal regularisation,
 is the natural next step. It is not implemented here.
@@ -157,10 +281,21 @@ of earning weight. The data limit is structural: TB Portals' CT collection is
 Belarus and Romania only, and Ukraine — with 6,508 CXR patients — has two CT
 scans.
 
-This does **not** invalidate §3.3. Modality-aware aggregation is about
-*preserving* whatever signal a sparse modality carries rather than averaging it
-away, and §2.5 shows it does exactly that in isolation. But the project cannot
-claim that adding CT improves TB screening on this corpus, and it does not.
+**Re-measured after the genomic fix**, in case a working genomic branch changed
+what the resistance head wanted from CT. It did not: on `results/gen_shenzhen`,
+masking CT out moves resistance AUC by **+0.0000** for both federated runs and
++0.0167 for centralised, against mean |ΔTB probability| of 0.041–0.061. Same
+conclusion, independently obtained.
+
+This does **not** invalidate §3.3 — but read the two together. Modality-aware
+aggregation is about *preserving* whatever signal a sparse modality carries
+rather than averaging it away, and §2.5 shows it does exactly that in isolation.
+Section 3.3 then shows why that preservation cannot surface in a held-out TB
+score here: the rule only touches the CT and genomic encoders, and no held-out
+patient has either. The two findings are the same fact seen from both ends —
+the CT branch is correctly built and this corpus cannot exercise it. The project
+cannot claim that adding CT improves TB screening on this corpus, and it does
+not.
 
 The architecture is the deliverable here: a CT branch that is correctly wired,
 correctly gated, correctly aggregated and correctly measured — and honestly
@@ -253,6 +388,60 @@ with the AUC gap.
 
 ---
 
+## 3.6b Patient and image leakage audit
+
+A held-out site is only honest if nothing from it also sits in training. Three
+checks, run by `src.eval.leakage`, which exits 1 if any of them fails.
+
+**1 · Patient identity.** No `patient_id` in more than one split. This is the
+check that matters for TB Portals, where one patient owns several films taken
+over months of treatment — two views of the same chest either side of the split
+would turn part of the test score into a memory test.
+
+**2 · File identity.** No cached `.npy` path in more than one split, and no two
+manifest rows pointing at one file.
+
+**3 · Image content.** The real risk on this corpus: the `tbdb` Kaggle
+collection sources its TB images from NLM, and Shenzhen and Montgomery *are*
+NLM collections, so a held-out test image could plausibly sit in training under
+a different name. Every cached CXR gets a 64-bit difference hash; test images
+whose nearest training hash is within 8 bits become candidates, and each
+candidate is then confirmed at pixel level by correlating both arrays
+(64 × 64, z-scored). Only correlation ≥ 0.95 counts as a duplicate.
+
+| Split | n test | patient overlap | file overlap | hash candidates | confirmed duplicates | strongest correlation |
+|---|---:|---:|---:|---:|---:|---:|
+| Cross-site, test = Shenzhen | 662 | 0 | 0 | 104,872 | **0** | 0.8891 |
+| Cross-site, test = Montgomery | 138 | 0 | 0 | 21,856 | **0** | 0.8861 |
+| Within-source, Shenzhen | 199 | 0 | 0 | 6,768 | **0** | 0.9192 |
+| Within-source, Montgomery | 42 | 0 | 0 | 291 | **0** | 0.9134 |
+
+**Every split passes.** Nothing is shared at patient, file or pixel level.
+
+**The second stage is not optional, and this is the interesting part.** The
+hash alone is a candidate generator, nothing more. Measured over 400 random
+images from this corpus, the difference-hash distance between two *unrelated*
+chest films has median 21 bits — but a 1st percentile of 8, and 0.19 % of
+random pairs land within 5 bits. Every chest film shares the same coarse
+layout: dark lung fields either side of a bright mediastinum. Taking the
+nearest of 9,455 training hashes, almost every test image therefore has *some*
+neighbour inside a small radius by chance alone.
+
+A hash-only audit at a 5-bit radius duly reported **70 of 138** Montgomery test
+images as near-duplicates and one as an exact match. Pixel confirmation puts
+the strongest correlation anywhere in that fold at **0.886** — the "exact
+match" was a hash collision between two different patients, and none of the 70
+is a duplicate of anything. Had this been taken at face value it would have
+invalidated the entire test protocol on a false alarm.
+
+The confirmed margin is comfortable but not enormous: unrelated neighbours
+reach 0.886–0.889 across collections and 0.91–0.92 *within* a single
+collection, where one institution and one machine make every film look alike.
+The 0.95 bar sits above both, and a true re-encoded duplicate would land above
+0.99.
+
+---
+
 ## 3.7 What was tried and did not work
 
 Recorded because a negative result costs the same to obtain as a positive one
@@ -276,6 +465,12 @@ intensity and texture, not field of view. `crop_thorax` is retained with
 
 **The `outlier` column is not image-quality ground truth.** Every gate metric
 predicts it at chance (AUC 0.395–0.562 over 1,866 images). See §1.3.
+
+**Perceptual hashing alone cannot audit a chest X-ray corpus for duplicates.**
+At a 5-bit radius it flagged half the Montgomery test set as leaked; the true
+count is zero. Chest films are too self-similar for a 64-bit hash to separate
+"same film" from "same anatomy". The fix was to keep the hash as a recall-first
+candidate generator and settle every candidate at pixel level. §3.6b.
 
 ---
 
@@ -312,12 +507,27 @@ python -m src.run_experiments --within-source --test-source shenzhen \
     --epochs 25 --batch-size 24 --skip modality_aware fedavg sweep \
     --out results/within_shenzhen
 
+# split leakage audit (exits 1 on any overlap)
+python -m src.eval.leakage --test-source shenzhen --out results/leakage/cross_shenzhen.json
+python -m src.eval.leakage --within-source --test-source shenzhen \
+    --out results/leakage/within_shenzhen.json
+
 # calibration, source probe, attention audit, figures
 python -m src.eval.report --results results/aug2_shenzhen --test-source shenzhen
 python -m src.eval.report --results results/within_shenzhen --test-source shenzhen --within-source
 
 # quality-gate validation (point at DICOMs, not the cache)
 python -m src.eval.iqa_validation --cxr-dir <dir-of-dicoms> --n 300
+
+# three seeds on the headline, for the mean +/- sd in 3.2
+for s in 42 1337 7; do
+  python -m src.run_experiments --within-source --test-source shenzhen --seed $s \
+      --epochs 25 --batch-size 24 --skip modality_aware fedavg sweep \
+      --out results/seed${s}_shenzhen
+done
+
+# what the two aggregation rules can and cannot change (no data needed)
+python scripts/aggregation_scope.py
 
 # the leak ablation, for comparison
 python -m src.run_experiments --test-source shenzhen --tb-modalities cxr ct clinical \
@@ -333,13 +543,16 @@ Figures land in `<results-dir>/figures/`: `fig_convergence.png`,
 
 | Claim | Evidence |
 |---|---|
-| The model detects TB from chest X-rays | 0.9176 AUC within-source, where provenance cannot help |
+| The model detects TB from chest X-rays | **0.9172 ± 0.0105** AUC within-source over three seeds, where provenance cannot help |
 | It can meet the WHO triage target | sens 0.901 / spec 0.806 at a validation-chosen threshold |
 | It looks at lungs, not image borders | Grad-CAM ratio 0.656, 24.2 % border-favouring |
-| Modality-aware aggregation beats FedAvg | both folds; +0.014 and +0.030 AUC; 84 % CT signal preserved per round in isolation |
-| Genomics cannot leak the TB label | exactly 0.0 logit change under 100 scrambles — structural, not learned |
+| Modality-aware aggregation preserves a sparse modality's encoder | 9.000 against FedAvg's 1.404 — 84 % of the learned CT signal destroyed per round — exact, in isolation (§2.5) |
+| **It does not measurably improve held-out TB AUC** | margins of −0.014 to +0.030 across four runs, against a between-run spread up to 0.074; and the two rules are bit-identical on every parameter a held-out prediction reads (§3.3) |
+| Neither genomics nor clinical data can leak the TB label | exactly 0.0 logit change under 100 scrambles of either — structural, not learned |
+| No patient or image crosses the split boundary | 0 overlap at patient, file and pixel level on all four splits; strongest cross-split correlation 0.886 vs a 0.95 bar |
 | Missing modalities degrade gracefully | 0.725 → 0.516 monotone from 0 % to 80 % dropped |
 | The quality gate works | 100 % detection of strong defects on all five axes, 0 % false positives |
 | **Cross-site transfer is the weak point** | 0.92 → 0.72; probe 0.78–0.80 vs 0.41–0.47 chance; threshold transfer fails outright |
-| **Federation hurts the resistance head** | 0.88 → 0.68 validation AUC, from per-country label skew |
+| **Federation hurts the resistance head** | 0.92 → 0.78 validation AUC, from per-country label skew |
+| Live genomic features help the resistance head | +0.077 to +0.090 AUC federated, +0.024 to +0.039 centralised; six of six runs improved (§3.4) |
 | **CT carries no detectable signal here** | masking it out changes resistance AUC by 0.000; only 2.3 % of patients have one, and no test patient does |

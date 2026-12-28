@@ -33,7 +33,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from ..data.dataset import TBDataset, collate
-from ..data.manifest import encode_clinical, fit_clinical
+from ..data.manifest import encode_clinical, encode_genomic, fit_clinical, fit_genomic
 from ..models.encoders import CTEncoder, CXREncoder, ClinicalEncoder, GenomicEncoder
 from ..models.fusion import MultimodalTBNet
 from ..run_experiments import build_splits
@@ -119,6 +119,7 @@ def ct_contribution(
 
     splits = build_splits(manifest, test_source=test_source)
     enc = fit_clinical(splits["train"])
+    genomic_enc = fit_genomic(splits["train"])
 
     frame = splits["val"]
     with_ct = frame[frame["has_ct"].astype(bool)].reset_index(drop=True)
@@ -135,8 +136,11 @@ def ct_contribution(
     model.to(device)
 
     x, _ = encode_clinical(with_ct, enc)
+    # Must match the encoder width read from the checkpoint above; omitting it
+    # makes TBDataset zero-fill one column and the forward pass fails.
+    g, _ = encode_genomic(with_ct, genomic_enc)
     loader = DataLoader(
-        TBDataset(with_ct, cxr_dir, ct_dir, clinical=x, augment=False),
+        TBDataset(with_ct, cxr_dir, ct_dir, clinical=x, genomic=g, augment=False),
         batch_size=16, collate_fn=collate,
     )
 

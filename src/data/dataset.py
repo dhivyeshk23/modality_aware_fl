@@ -379,6 +379,7 @@ def client_loaders(
     batch_size: int = 16,
     augment: bool = True,
     clinical_by_client: dict[str, np.ndarray] | None = None,
+    genomic_by_client: dict[str, np.ndarray] | None = None,
     **loader_kwargs: object,
 ) -> dict[str, DataLoader]:
     """Build one ``DataLoader`` per federated client.
@@ -391,6 +392,12 @@ def client_loaders(
         augment: Apply train-time augmentation.
         clinical_by_client: Pre-encoded clinical matrices keyed by client, so
             that every client shares the training split's normalisation.
+        genomic_by_client: Pre-encoded genomic matrices keyed by client, on the
+            same shared encoding. Leaving this ``None`` makes every client fall
+            back to a single zero column - which is exactly the bug documented
+            in docs/02 2.2b, where the genomic encoder trained on a constant
+            for the whole build. Pass it unless the model has no genomic
+            branch.
         **loader_kwargs: Passed through to ``DataLoader``.
 
     Returns:
@@ -399,7 +406,10 @@ def client_loaders(
     out: dict[str, DataLoader] = {}
     for name, frame in clients.items():
         clinical = clinical_by_client.get(name) if clinical_by_client else None
-        ds = TBDataset(frame, cxr_dir, ct_dir, clinical=clinical, augment=augment)
+        genomic = genomic_by_client.get(name) if genomic_by_client else None
+        ds = TBDataset(
+            frame, cxr_dir, ct_dir, clinical=clinical, genomic=genomic, augment=augment
+        )
         out[name] = DataLoader(
             ds,
             batch_size=batch_size,

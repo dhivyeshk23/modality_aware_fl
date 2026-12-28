@@ -30,6 +30,23 @@ non-zero number for genomics reaching the resistance head. These are the
 claims that cannot be allowed to drift, so this is the test to run after any
 change to `src/models/fusion.py`.
 
+### 1.2b No patient or image crosses the split boundary
+
+```bash
+python -m src.eval.leakage --test-source shenzhen
+python -m src.eval.leakage --within-source --test-source shenzhen
+```
+
+Needs the processed cache. Expect `PASSED: True` and **0 confirmed
+duplicates**; the exit status is 1 on any overlap, so it can gate a run.
+
+Note what the output deliberately separates. It reports tens of thousands of
+*hash candidates* and zero *confirmed duplicates* — chest films are so
+self-similar that a 64-bit perceptual hash matches unrelated patients by
+chance, and only the pixel-level correlation settles it. If anyone asks why
+the candidate count is huge, that is the answer, and §3.6b has the measurement
+behind it.
+
 ### 1.3 The quality gate
 
 ```bash
@@ -131,8 +148,9 @@ image. The portal shows a warning explaining that the within-source model has
 never seen another institution's equipment.
 
 > "Here is the honest limitation. Within one hospital, 0.92. Across an entirely
-> unseen hospital, 0.72. That gap is domain shift, and it is the hard problem
-> in medical imaging — not something I can paper over."
+> unseen hospital, 0.68 to 0.83 depending on which one. That gap is domain
+> shift, and it is the hard problem in medical imaging — not something I can
+> paper over."
 
 ### Optional, if you have the time and the audience is technical
 
@@ -140,13 +158,23 @@ never seen another institution's equipment.
 
 ```bash
 python scripts/demo_aggregation.py
+python scripts/aggregation_scope.py
 ```
 
-Prints the isolated comparison: one client trains the CT encoder, another has
-no CT at all, and plain FedAvg destroys 84 % of the learned signal in one
-round while modality-aware aggregation preserves all of it.
+The first prints the isolated comparison: one client trains the CT encoder,
+another has no CT at all, and plain FedAvg destroys 84 % of the learned signal
+in one round (9.000 → 1.404) while modality-aware aggregation preserves all of
+it.
 
-**Show the figures.** `results/aug2_shenzhen/figures/` — convergence,
+The second is the one that pre-empts the obvious follow-up — "then why doesn't
+that show up in your AUC?". It aggregates one round over the real client
+composition and compares the two rules parameter by parameter: bit-identical on
+the CXR encoder, the clinical encoder and all 16 shared tensors, differing only
+on CT and genomic. Since no held-out patient has either, the rule cannot reach
+the held-out prediction path at all. Showing this *before* someone asks is much
+stronger than conceding it afterwards.
+
+**Show the figures.** `results/gen_shenzhen/figures/` — convergence,
 per-source AUC, and the missing-modality degradation curve.
 
 ---
@@ -168,9 +196,38 @@ averaged away; whether this particular corpus has enough CT to exploit is a
 separate, answered question.
 
 **"Why does federated beat centralised? That's backwards."**
-Splitting clients by country narrows what each local epoch sees, which acts as
-a regulariser against the source shortcut that pooled training exploits
-freely. Flag it as unusual rather than claiming it as a win.
+It doesn't — not reliably. It did on both folds in the earlier runs, but after
+the genomic branch was repaired and both folds were retrained, centralised wins
+fold B outright (0.770 against 0.706) and fold A is unchanged. The same cell
+moves 0.074 between two runs of the same configuration, so the original claim
+was reading noise. Say that. The defensible claim is that federated training is
+*not much worse* than pooling, which is the relevant one for a method whose
+premise is that pooling is not permitted. §3.3.
+
+**"Does modality-aware aggregation actually beat FedAvg?"**
+Expect this one, and do not overclaim. On held-out TB AUC: no — four runs give
+margins from −0.014 to +0.030, inside a between-run spread of up to 0.074. The
+reason is structural, not statistical, and it is the strongest thing you can say
+here: given identical client updates the two rules are **bit-identical** on the
+CXR encoder, the clinical encoder and every shared parameter, and differ only on
+the CT and genomic encoders. The held-out collections contain no CT and no
+genomics, and the TB head reads CXR + CT — so a held-out TB prediction never
+reads a parameter the two rules aggregate differently. Run
+`python scripts/aggregation_scope.py` to show it.
+
+Where the rule *does* act, it is exact: `scripts/demo_aggregation.py` shows
+FedAvg returning 1.404 where modality-aware returns 9.000, destroying 84 % of a
+learned CT encoder in a single round. Evaluating the rule properly needs a
+held-out set that contains CT. This corpus has none.
+
+**"How do you know the held-out images aren't also in the training set?"**
+Because it was checked rather than assumed, and the check nearly fired. `tbdb`
+takes its TB images from NLM, and Shenzhen and Montgomery are NLM collections,
+so the concern is real. `src/eval/leakage.py` audits patient id, cached file
+path and pixel content across every split: zero overlap at all three levels,
+strongest cross-split correlation 0.886 against a 0.95 bar. The first version
+of that audit — perceptual hash only — reported 70 of 138 Montgomery test
+images as duplicates. All 70 were false. §3.6b.
 
 **"What about patient privacy?"**
 No raw data leaves a client. Each round uploads 33 MB of gradients — 8.6 M

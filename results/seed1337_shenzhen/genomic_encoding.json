@@ -1,0 +1,29 @@
+{
+  "columns": [
+    "num_other_variants",
+    "num_other_variants_missing",
+    "main_lineage___unknown",
+    "sub_lineage___unknown",
+    "spoligotype_lineage___unknown"
+  ],
+  "medians": {
+    "num_other_variants": 0.0
+  },
+  "means": {
+    "num_other_variants": 0.0
+  },
+  "stds": {
+    "num_other_variants": 1.0
+  },
+  "categories": {
+    "main_lineage": [
+      "__unknown"
+    ],
+    "sub_lineage": [
+      "__unknown"
+    ],
+    "spoligotype_lineage": [
+      "__unknown"
+    ]
+  }
+}

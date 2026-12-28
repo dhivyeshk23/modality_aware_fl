@@ -35,8 +35,62 @@ whole explanation layer is unreliable.
 
 `Evidence.gate` holds the first; `Evidence.resistance_gate` the second. On a
 CXR-only upload the TB explanation now reads `{cxr: 1.0, ct: 0.0}`, while the
-resistance view still shows clinical at 22–33 %, which for *that* head is
+resistance view still shows a non-zero clinical share, which for *that* head is
 correct.
+
+### The same bug had a second instance
+
+Splitting the gates fixed the number. It did not fix where the number was
+*shown*. `explain_for_doctor` returned the per-feature attributions under the
+neutral key `clinical_drivers`, and the portal rendered them between the
+Grad-CAM overlay and the resistance block — directly beneath a panel headed
+"TB probability", with nothing to say which head they belonged to. The values
+were correct for the resistance head and misleading in context, which is the
+§4.1 failure in a different place.
+
+Two changes, because a comment alone would not have carried:
+
+* `explain_for_doctor` returns them as **`resistance_drivers`**. The key names
+  the head, so a caller cannot attach them to the wrong one by accident.
+* The portal renders them *inside* the drug-resistance block, captioned "These
+  attributions explain the drug-resistance estimate above, not the TB
+  probability."
+
+And `clinical_attribution` now raises `ValueError` when asked for
+`head="tb"` while the TB head cannot read clinical features, rather than
+returning a vector of zeros. A silent zero vector is how a dead explanation
+looks exactly like a true "no clinical evidence" finding.
+
+---
+
+## 4.1b ⚠ A gate weight is not evidence that a branch carries information
+
+This is the sharpest lesson in the project, and it was learned by accident.
+
+For the whole of the build before the audit, the genomic branch was fed a
+constant `0.0` for every patient — a wiring bug in the data loader, documented
+in docs/02 §2.2b. It carried, provably, zero information.
+
+The resistance gate gave it **0.235** of the weight anyway.
+
+Nothing in the explanation layer could have revealed that, because a gate
+weight measures how much of the fused representation is routed through a
+branch, not how much that branch contributes to being right. A branch emitting
+a constant still emits a *useful* constant: the fusion layer learns to treat it
+as a bias term and keeps routing through it. Softmax over the present
+modalities guarantees the weights sum to 1, so a dead branch's share has to go
+somewhere, and it does not go to zero on its own.
+
+After the fix the same model gives genomics **0.420** and clinical 0.121,
+and the resistance AUC moves with it (§3.4). So the weight *did* respond to
+real information — it just did not distinguish real information from none.
+
+**What this means for the portal.** Modality contributions are reported as what
+they are: the model's routing, not an evidence audit. The claim that a branch
+carries signal is made only where it has been tested by ablation — masking the
+modality out and measuring the change in AUC, as §3.4b does for CT and §3.4
+does for genomics. Those two kinds of statement are kept separate throughout,
+and any future branch should be ablated before anyone believes its gate weight.
 
 ---
 
@@ -46,8 +100,8 @@ correct.
 |---|---|---|
 | Image saliency | Grad-CAM over the CXR encoder's `layer4` | `cxr_gradcam` |
 | CT saliency | Grad-CAM per axial slice, top-k by mean activation | `ct_gradcam_slices` |
-| Clinical attribution | gradient × difference-from-background | `clinical_shap` |
-| Modality contribution | the TB gate's softmax weights | `Evidence.gate` |
+| Clinical attribution | gradient × (input − baseline) | `clinical_attribution` |
+| Modality contribution | the TB gate's softmax weights — routing, *not* an evidence audit (§4.1b) | `Evidence.gate` |
 | Uncertainty | MC-Dropout, 20 passes, std of the TB probability | `predict_with_uncertainty` |
 
 Grad-CAM is hand-rolled rather than taken from `pytorch-grad-cam`, because the
@@ -65,7 +119,7 @@ caveat is surfaced in both views.
 One `Evidence` object, two renderings — objective 4.
 
 **Doctor** (`explain_for_doctor`) returns `probability`, `uncertainty`,
-`modality_contributions`, `clinical_drivers`, `ct_salient_slices`,
+`modality_contributions`, `resistance_drivers`, `ct_salient_slices`,
 `resistance`, `image_quality`, `caveats`, `headline`.
 
 **Patient** (`explain_for_patient`) returns `summary`, `what_this_means`,
