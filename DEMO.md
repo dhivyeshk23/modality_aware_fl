@@ -120,7 +120,7 @@ is exactly the bug in docs/02 §2.2b, so the portal refuses rather than guesses.
 | Clinical | sidebar | The eight fields the model was trained on, nothing invented |
 | Genomic | sidebar | Tick "Sequencing result available", then pick lineage / sub-lineage / spoligotype from dropdowns of the **real fitted categories**, plus a variant count |
 
-**`demo_cases/` is the demo set: five cases, one per claimed behaviour** — TB
+**`demo_cases/` is the demo set: six cases, one per claimed behaviour** — TB
 positive, TB negative, drug resistant, drug sensitive, and an image the quality
 gate refuses. `REFERENCE.csv` lists each one's clinical and genomic values,
 ground truth, and the expected output. The two four-modality cases can also be
@@ -147,7 +147,7 @@ need to open the portal from another machine, e.g. a projector laptop.
 
 ### What to show, in order
 
-Five cases live in `demo_cases/`, one for every behaviour the project claims.
+Six cases live in `demo_cases/`, one for every behaviour the project claims.
 `demo_cases/REFERENCE.csv` carries, for each one, the clinical and genomic
 values to enter, the ground truth, and **the exact numbers the portal will
 print** — so your guide can check the screen against the sheet.
@@ -200,9 +200,33 @@ decision line.
 - This is objective 3 working. A screening tool that guesses on an unreadable
   film is worse than one that asks for a retake.
 
-> "That is the whole system in five uploads. One X-ray gives a TB answer. Four
-> modalities unlock the resistance head and the portal reconfigures itself.
-> And when the image is not good enough, it refuses instead of guessing."
+**Case 6 — CXR + CT, no sequencing.** Upload
+`case6_CXR_CT_TB_POSITIVE_CXR.png` and `case6_CXR_CT_TB_POSITIVE_CT.npy`.
+Enter nothing in the sidebar. This is the case that shows what each modality
+is worth.
+
+- **p(TB) ≈ 0.94.** Two images, no tabular data, and the TB head is unaffected
+  — it only ever reads CXR and CT by construction.
+- **The model named on screen changes**, away from the 0.918 within-source run.
+  Say why, because it is the strongest single thing on this page: that run's
+  collection contains **no CT at all**, so its CT branch never received a
+  gradient and still sits at its initialisation. The portal refuses to pass a
+  real volume through an untrained encoder, even though that model scores
+  highest.
+- **Head B appears, but reads 3 of 4.** The genomic weight is **exactly
+  0.000**, and the resistance estimate falls to ≈ 0.51 — a coin flip — on a
+  patient who is genuinely MDR. Set this beside case 3, where the same head
+  reaches 0.76 with sequencing present.
+
+> "That is the argument for collecting genomics, on one screen. Same patient
+> type, same model. Without sequencing the resistance head is a coin flip;
+> with it, 0.76 on a known MDR case. And the zero is exact — an absent
+> modality gets no weight, not a small one."
+
+> "That is the whole system in six uploads. One X-ray gives a TB answer. Add a
+> CT and the portal changes model rather than trusting an untrained branch. Add
+> sequencing and the resistance head becomes usable. And when the image is not
+> good enough, it refuses instead of guessing."
 
 **Then, the honest limitation.** Cases 1 and 2 are scored by a within-hospital
 model at AUC 0.918. Across an entirely unseen hospital the same architecture
@@ -215,10 +239,17 @@ Every one of the five is **held out** — no model that scores them was trained
 on them. Cases 1, 2 and 5 come from the Shenzhen test split; cases 3 and 4 are
 in the validation half of the Montgomery split.
 
-One thing to say before you are asked: **there is no four-modality TB-negative
-case, and there cannot be.** The TB Portals cohort that carries CT and genomics
-is entirely TB-positive, because those tests are ordered only once TB is
-suspected. That is why case 2 is CXR-only.
+One thing to say before you are asked: **no case here pairs a CT with a
+TB-negative patient, and none can.** Every one of the 221 CT scans in the data
+belongs to a TB-positive patient, and the TB Portals collection contains no
+negative patients at all — a CT is ordered only once TB is already suspected.
+The negative patients, in Shenzhen, Montgomery and tbdb, have chest films and
+nothing else.
+
+That is not a gap in the dataset so much as a fact about how the disease is
+investigated, and it is precisely why the fusion is built to run without CT:
+in the population a screening tool actually meets, almost nobody has one. It
+is also why case 2, the TB-negative case, is X-ray only.
 
 
 ### Optional, if you have the time and the audience is technical
@@ -318,7 +349,7 @@ sites.
 
 | Path | What |
 |---|---|
-| `demo_cases/` | **the five demo cases** — CXR, CT, reference sheet with expected output |
+| `demo_cases/` | **the six demo cases** — CXR, CT, reference sheet with expected output |
 | `demo_images/*.png` | 8 held-out Shenzhen cases, 4 TB and 4 normal |
 | `demo_images/LABELS.csv` | true labels, p(TB), and the call at each threshold |
 | `results/within_shenzhen/centralised.pt` | the 0.918 model |
