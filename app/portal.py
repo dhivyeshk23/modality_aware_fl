@@ -461,10 +461,14 @@ def main() -> None:
     demo = demo_case_options()
     prefill: dict = {}
     truth: dict | None = None
+    # Only the four-modality cases carry clinical and genomic values, so only
+    # those can prefill the sidebar. The CXR-only cases are plain uploads.
+    if demo is not None and "main_lineage" in demo.columns:
+        demo = demo[demo["main_lineage"].notna()].reset_index(drop=True)
     if demo is not None and len(demo):
         st.sidebar.header("Demonstration")
         labels = ["— enter data manually —"] + [
-            f"{r.case} ({r.true_resistance})" for r in demo.itertuples()
+            f"{r.case} ({r.truth_resistance})" for r in demo.itertuples()
         ]
         choice = st.sidebar.selectbox(
             "Pre-fill from a reference case", list(range(len(labels))),
@@ -476,13 +480,14 @@ def main() -> None:
             row = demo.iloc[choice - 1]
             prefill = row.to_dict()
             truth = {
-                "tb": "TB" if int(row.true_tb) == 1 else "non-TB",
-                "resistance": str(row.true_resistance),
+                "tb": str(row.truth_tb),
+                "resistance": str(row.truth_resistance),
                 "split": str(row.get("split", "unknown")),
             }
-            st.sidebar.success(
-                f"Upload **{row.cxr_file}** and **{row.ct_file}** from `demo_cases/`."
-            )
+            files = f"**{row.cxr_file}**"
+            if str(row.get("ct_file", "")).strip():
+                files += f" and **{row.ct_file}**"
+            st.sidebar.success(f"Upload {files} from `demo_cases/`.")
         st.sidebar.divider()
 
     role = st.sidebar.radio("View as", ["Doctor", "Patient", "Both"], index=2)

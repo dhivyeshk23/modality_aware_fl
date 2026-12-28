@@ -120,17 +120,18 @@ is exactly the bug in docs/02 §2.2b, so the portal refuses rather than guesses.
 | Clinical | sidebar | The eight fields the model was trained on, nothing invented |
 | Genomic | sidebar | Tick "Sequencing result available", then pick lineage / sub-lineage / spoligotype from dropdowns of the **real fitted categories**, plus a variant count |
 
-**`demo_cases/` is the reference set for a full four-modality run.** Four real
-TB Portals patients — two MDR/XDR, two drug-sensitive — each exported as a CXR
-PNG and a CT volume, with `REFERENCE.csv` listing their clinical and genomic
-values and ground truth. Pick one from the sidebar's **"Pre-fill from a
-reference case"** box: it fills every clinical and genomic field with that
-patient's real values and tells you which two files to upload. Both heads then
-produce a number against a known answer.
+**`demo_cases/` is the demo set: five cases, one per claimed behaviour** — TB
+positive, TB negative, drug resistant, drug sensitive, and an image the quality
+gate refuses. `REFERENCE.csv` lists each one's clinical and genomic values,
+ground truth, and the expected output. The two four-modality cases can also be
+loaded from the sidebar's **"Pre-fill from a reference case"** box, which fills
+every clinical and genomic field with that patient's real values and tells you
+which two files to upload.
 
-> These four are TB Portals patients, which is in *training* for the cross-site
-> runs, and the portal labels them `[validation]` or `[train]`. They prove the
-> architecture runs end to end on all four modalities — they are **not**
+> All five are held out from the model that scores them. The two four-modality
+> cases sit in the validation half of the Montgomery split; because TB Portals
+> as a whole is in *training* for the cross-site runs, treat them as proof that
+> all four modalities run end to end and that Head B separates — **not** as
 > generalisation evidence. That is the 0.917 within-source figure and
 > `demo_images/`. `demo_cases/` is git-ignored: the imaging is under the NIAID
 > Data Use Agreement and is not redistributable.
@@ -146,55 +147,79 @@ need to open the portal from another machine, e.g. a projector laptop.
 
 ### What to show, in order
 
-**1. Pick the model, and say why it matters.** The sidebar lists every trained
-checkpoint ranked by the AUC it scored on data it never saw. Start on
-`within_shenzhen/centralised · within-source · AUC 0.918`.
+Five cases live in `demo_cases/`, one for every behaviour the project claims.
+`demo_cases/REFERENCE.csv` carries, for each one, the clinical and genomic
+values to enter, the ground truth, and **the exact numbers the portal will
+print** — so your guide can check the screen against the sheet.
 
-> "These are all the models I trained. The number is accuracy on cases the
-> model never saw. This top one was trained and tested inside a single
-> hospital — which matters, because there the collection the image came from
-> tells you nothing about whether the patient has TB. So 0.92 is the disease,
-> not a shortcut."
+You never choose a model. The portal picks the best checkpoint for whatever
+you supplied and names it on screen.
 
-**2. Upload `demo_images/TB_CHNCXR_0639.png`.** A confirmed TB case from the
-held-out test set.
+**Case 1 — TB positive.** Upload `case1_TB_POSITIVE_CXR.png`. Nothing else.
 
-Point out, in this order:
-- **The quality gate ran first.** Five metrics, verdict `accept`. A rejected
-  image gets **no prediction at all** — the portal asks for re-acquisition.
-- **p(TB) = 0.998, uncertainty ±0.001.** The uncertainty is MC-Dropout: twenty
+- The quality gate runs first: five metrics, verdict `accept`.
+- **p(TB) = 0.998, uncertainty ±0.001.** The uncertainty is MC-Dropout — twenty
   forward passes with dropout left on, and the spread between them.
-- **Grad-CAM overlay.** Heat on the lung fields. Measured over the whole test
-  set, 76 % of images put their attention inside the lungs rather than at the
-  margin.
-- **Flip the role toggle.** The doctor view gives probability, uncertainty,
-  modality weights, resistance risk and caveats. The patient view gives a plain
-  sentence and a next step, and **deliberately no probability** — because the
-  probability scale does not transfer between hospitals, so it is the one
-  number a patient should not be handed.
+- Grad-CAM puts the heat on the lung fields.
+- Head B is absent, and that is the point: no genomics was supplied, so the
+  resistance head is never shown rather than guessed at.
+- Flip the role toggle. The doctor view gives probability, uncertainty,
+  modality weights and caveats. The patient view gives a plain sentence and a
+  next step, and **deliberately no probability** — the probability scale does
+  not transfer between hospitals, so it is the one number a patient should not
+  be handed.
 
-**3. Upload `demo_images/NORMAL_CHNCXR_0129.png`.** p(TB) = 0.007. Clean
-negative.
+**Case 2 — TB negative.** Upload `case2_TB_NEGATIVE_CXR.png`. **p(TB) = 0.006.**
+Same model, same page, opposite answer. Grad-CAM goes diffuse — there is no
+lesion to point at.
 
-**4. Upload `demo_images/NORMAL_CHNCXR_0045.png` — the interesting one.**
-p(TB) = 0.564, uncertainty **±0.095**, the highest of any normal in the set.
-The model gets this one wrong.
+**Case 3 — drug resistant.** Upload `case3_RESISTANT_CXR.png`, attach
+`case3_RESISTANT_CT.npy` in the CT box, then fill the clinical and genomic
+fields from the row in `REFERENCE.csv`.
 
-> "This is a false positive, and I'm showing it on purpose. Two things. First,
-> the uncertainty is ten times higher than on the confident cases — the model
-> signals that it is unsure. Second, for a screening test a false positive
-> costs a confirmatory sputum test, while a false negative costs an untreated
-> TB case. That asymmetry is why the operating point is set where it is:
-> sensitivity 0.901, specificity 0.806, which meets the WHO triage target."
+- The modality line turns to four ticks, and the model named on screen changes
+  to `gen_montgomery/federated_fedavg` — the portal switched by itself, because
+  genomics is now available and only the federated runs can use it.
+- **Head B: MDR/XDR at 0.76.** Ground truth is MDR/XDR.
+- The resistance gate names **genomic** among the top drivers. The TB gate
+  still reads only CXR and CT — clinical and genomic are structurally blocked
+  from the TB head, which `scripts/verify_guarantees.py` proves.
+- The CT panel shows the three most salient axial slices.
 
-**5. Switch the model to a cross-site checkpoint** and re-upload the same TB
-image. The portal shows a warning explaining that the within-source model has
-never seen another institution's equipment.
+**Case 4 — drug sensitive.** Same four modalities, values from the sheet.
+**Head B: Sensitive at 0.43.** Say plainly what this pair demonstrates: the
+model, the page and the code are identical across cases 3 and 4. Only the
+patient's data differs, and Head B moves from 0.76 to 0.43 across the 0.50
+decision line.
 
-> "Here is the honest limitation. Within one hospital, 0.92. Across an entirely
-> unseen hospital, 0.68 to 0.83 depending on which one. That gap is domain
-> shift, and it is the hard problem in medical imaging — not something I can
-> paper over."
+**Case 5 — the image that gets refused.** Upload
+`case5_NOISY_REJECTED_CXR.png`.
+
+- **No prediction appears at all.** The panel turns red: *excessive noise
+  (sigma 0.0431)*, against a reject threshold of 0.030.
+- This is objective 3 working. A screening tool that guesses on an unreadable
+  film is worse than one that asks for a retake.
+
+> "That is the whole system in five uploads. One X-ray gives a TB answer. Four
+> modalities unlock the resistance head and the portal reconfigures itself.
+> And when the image is not good enough, it refuses instead of guessing."
+
+**Then, the honest limitation.** Cases 1 and 2 are scored by a within-hospital
+model at AUC 0.918. Across an entirely unseen hospital the same architecture
+gets 0.68 to 0.83. That gap is domain shift, and it is the hard problem in
+medical imaging — not something the project papers over.
+
+#### What is held out, and what is not
+
+Every one of the five is **held out** — no model that scores them was trained
+on them. Cases 1, 2 and 5 come from the Shenzhen test split; cases 3 and 4 are
+in the validation half of the Montgomery split.
+
+One thing to say before you are asked: **there is no four-modality TB-negative
+case, and there cannot be.** The TB Portals cohort that carries CT and genomics
+is entirely TB-positive, because those tests are ordered only once TB is
+suspected. That is why case 2 is CXR-only.
+
 
 ### Optional, if you have the time and the audience is technical
 
@@ -293,6 +318,7 @@ sites.
 
 | Path | What |
 |---|---|
+| `demo_cases/` | **the five demo cases** — CXR, CT, reference sheet with expected output |
 | `demo_images/*.png` | 8 held-out Shenzhen cases, 4 TB and 4 normal |
 | `demo_images/LABELS.csv` | true labels, p(TB), and the call at each threshold |
 | `results/within_shenzhen/centralised.pt` | the 0.918 model |
@@ -301,3 +327,7 @@ sites.
 
 Every image in `demo_images/` is from the **held-out test split** of the
 within-source run — the model was never trained on any of them.
+
+`demo_cases/` is **git-ignored and must stay that way.** It contains real
+TB Portals imaging, which the signed Data Use Agreement does not permit us to
+redistribute. Rebuild it locally rather than copying it anywhere.
