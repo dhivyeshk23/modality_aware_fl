@@ -95,6 +95,48 @@ changed.
 
 ## Part 2 · The demo
 
+### The portal is one page, and it adapts
+
+There is no mode to choose. Upload a chest X-ray; optionally add a CT scan;
+enter clinical details and, if the patient has one, a sequencing result. The
+page uses whatever is supplied and says so — the "Modalities supplied" line
+shows ✅ or — for each of the four.
+
+**The model is selected automatically.** Which checkpoint can serve a patient is
+not a free choice: the most accurate model is a within-source run (AUC 0.918),
+but its collection has no sequenced patients, so its genomic branch is dead and
+it cannot serve a patient who has genomic data. Supply a sequencing result and
+the portal switches to the best checkpoint carrying the full 24-feature genomic
+schema, and says why in the "Model" expander. Leave it off and it uses the
+0.918 model. The alternative — feeding zeros to a schema that does not match —
+is exactly the bug in docs/02 §2.2b, so the portal refuses rather than guesses.
+
+### Inputs, and where to get them
+
+| Input | How | Notes |
+|---|---|---|
+| Chest X-ray | upload | DICOM, PNG or JPEG. `demo_images/` holds 8 held-out Shenzhen films |
+| CT scan | upload, optional | `.npy` from the cache, NIfTI/MetaImage, or a `.zip` of DICOM slices. `demo_cases/` holds real volumes |
+| Clinical | sidebar | The eight fields the model was trained on, nothing invented |
+| Genomic | sidebar | Tick "Sequencing result available", then pick lineage / sub-lineage / spoligotype from dropdowns of the **real fitted categories**, plus a variant count |
+
+**`demo_cases/` is the reference set for a full four-modality run.** Four real
+TB Portals patients — two MDR/XDR, two drug-sensitive — each exported as a CXR
+PNG and a CT volume, with `REFERENCE.csv` listing their clinical and genomic
+values and ground truth. Pick one from the sidebar's **"Pre-fill from a
+reference case"** box: it fills every clinical and genomic field with that
+patient's real values and tells you which two files to upload. Both heads then
+produce a number against a known answer.
+
+> These four are TB Portals patients, which is in *training* for the cross-site
+> runs, and the portal labels them `[validation]` or `[train]`. They prove the
+> architecture runs end to end on all four modalities — they are **not**
+> generalisation evidence. That is the 0.917 within-source figure and
+> `demo_images/`. `demo_cases/` is git-ignored: the imaging is under the NIAID
+> Data Use Agreement and is not redistributable.
+
+
+
 ```bash
 streamlit run app/portal.py --server.address localhost
 ```

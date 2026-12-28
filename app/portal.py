@@ -40,6 +40,7 @@ from src.data.manifest import (  # noqa: E402
     CLINICAL_NUMERIC,
     ClinicalEncoding,
     encode_clinical,
+    encode_genomic,
     load_encoding,
 )
 from src.xai.explain import collect_evidence, explain_for_doctor, explain_for_patient  # noqa: E402
@@ -188,7 +189,10 @@ def load_model(ckpt: str | None = None) -> tuple[MultimodalTBNet, str, str, Clin
     )
 
 
-def sidebar_clinical(encoding: ClinicalEncoding | None) -> tuple[np.ndarray, dict[str, object]]:
+def sidebar_clinical(
+    encoding: ClinicalEncoding | None,
+    prefill: dict | None = None,
+) -> tuple[np.ndarray, dict[str, object], pd.DataFrame]:
     """Collect clinical inputs from the sidebar and encode them.
 
     The inputs offered are exactly the fields the model was trained on. An
@@ -200,30 +204,39 @@ def sidebar_clinical(encoding: ClinicalEncoding | None) -> tuple[np.ndarray, dic
     Args:
         encoding: The clinical schema the loaded checkpoint was trained with,
             or ``None`` when no schema is available.
+        prefill: Optional values from a reference case, used as the defaults.
 
     Returns:
-        Tuple of the encoded feature vector and the raw values for display.
+        ``(vector, raw, row)`` - the encoded features, the values for display,
+        and the schema-keyed single-row frame they came from.
     """
+    pf = prefill or {}
+
+    def _num(key: str, fallback: float) -> float:
+        value = pf.get(key)
+        return float(value) if value is not None and pd.notna(value) else float(fallback)
+
+    def _pick(key: str, options: list[str]) -> int:
+        value = pf.get(key)
+        text = str(value) if value is not None and pd.notna(value) else ""
+        return options.index(text) if text in options else 0
+
     st.sidebar.header("Clinical information")
-    age = st.sidebar.slider("Age at onset", 0, 100, 42)
-    sex = st.sidebar.radio("Sex", ["Male", "Female"], horizontal=True)
-    bmi = st.sidebar.slider("BMI", 10.0, 45.0, 21.5, 0.1)
-    case_def = st.sidebar.selectbox(
-        "Case definition",
-        ["New", "Relapse", "Failure", "Chronic TB", "Lost to follow up", "Other", "Unknown"],
-    )
-    education = st.sidebar.selectbox(
-        "Education",
-        ["Not Reported", "No education", "Basic school (incl. primary)",
-         "Complete school (a-level, gymnasium)", "College (bachelor)", "Higher (university)"],
-    )
-    employment = st.sidebar.selectbox(
-        "Employment",
-        ["Not Reported", "Employed", "Unemployed", "Self-employed", "Unofficially employed",
-         "Student", "Homemaker", "Retired", "Disabled"],
-    )
-    contacts = st.sidebar.slider("Daily contacts", 0, 30, 5)
-    children = st.sidebar.slider("Number of children", 0, 10, 1)
+    case_opts = ["New", "Relapse", "Failure", "Chronic TB", "Lost to follow up", "Other", "Unknown"]
+    edu_opts = ["Not Reported", "No education", "Basic school (incl. primary)",
+                "Complete school (a-level, gymnasium)", "College (bachelor)", "Higher (university)"]
+    emp_opts = ["Not Reported", "Employed", "Unemployed", "Self-employed", "Unofficially employed",
+                "Student", "Homemaker", "Retired", "Disabled"]
+    sex_opts = ["Male", "Female"]
+
+    age = st.sidebar.slider("Age at onset", 0, 100, int(_num("age_of_onset", 42)))
+    sex = st.sidebar.radio("Sex", sex_opts, index=_pick("sex", sex_opts), horizontal=True)
+    bmi = st.sidebar.slider("BMI", 10.0, 45.0, float(_num("bmi", 21.5)), 0.1)
+    case_def = st.sidebar.selectbox("Case definition", case_opts, index=_pick("case_definition", case_opts))
+    education = st.sidebar.selectbox("Education", edu_opts, index=_pick("education", edu_opts))
+    employment = st.sidebar.selectbox("Employment", emp_opts, index=_pick("employment", emp_opts))
+    contacts = st.sidebar.slider("Daily contacts", 0, 30, int(_num("number_of_daily_contacts", 5)))
+    children = st.sidebar.slider("Number of children", 0, 10, int(_num("number_of_children", 1)))
 
     raw = {
         "Age at onset": age, "Sex": sex, "BMI": bmi, "Case definition": case_def,
@@ -242,9 +255,9 @@ def sidebar_clinical(encoding: ClinicalEncoding | None) -> tuple[np.ndarray, dic
         "employment": employment,
     }])
     if encoding is None:
-        return np.zeros(36, dtype=np.float32), raw
+        return np.zeros(36, dtype=np.float32), raw, row
     vec, _ = encode_clinical(row, encoding)
-    return np.asarray(vec, dtype=np.float32)[0], raw
+    return np.asarray(vec, dtype=np.float32)[0], raw, row
 
 
 def overlay_cam(image: np.ndarray, cam: np.ndarray, alpha: float = 0.45) -> np.ndarray:
@@ -267,176 +280,397 @@ def overlay_cam(image: np.ndarray, cam: np.ndarray, alpha: float = 0.45) -> np.n
     return cv2.addWeighted(base_rgb, 1 - alpha, heat, alpha, 0)
 
 
-def main() -> None:
-    """Render the portal."""
-    st.title("Tuberculosis Screening Portal")
-    st.caption(
-        "Heterogeneous multimodal federated learning · CXR + CT + clinical + genomic · "
-        "explainable and resource-aware"
+
+def demo_case_options() -> "pd.DataFrame | None":
+    """Read `demo_cases/REFERENCE.csv`, the prefill source for the sidebar.
+
+    Returns:
+        The reference table, or ``None`` when the folder has not been exported.
+    """
+    path = _ROOT / "demo_cases" / "REFERENCE.csv"
+    if not path.is_file():
+        return None
+    try:
+        return pd.read_csv(path)
+    except Exception:  # noqa: BLE001 - a missing demo folder must not break the portal
+        return None
+
+
+def sidebar_genomic(encoding, prefill: dict | None = None) -> "tuple[np.ndarray | None, dict]":
+    """Collect the genomic profile from dropdowns of the real fitted categories.
+
+    Every option offered is a level the encoder was actually trained on, read
+    from the saved schema rather than typed out here - an unseen category would
+    silently become ``__unknown`` and quietly weaken the prediction.
+
+    Only strain phylogeny is asked for. The per-drug resistance columns are
+    excluded as leaky (docs/02 §2.2b): predicting rifampicin resistance from a
+    field naming the rifampicin resistance mutation is not prediction.
+
+    Args:
+        encoding: The genomic ``ClinicalEncoding`` loaded from the checkpoint,
+            or ``None`` if unavailable.
+        prefill: Optional values from a demo case.
+
+    Returns:
+        ``(vector, raw)`` - the encoded features and the chosen values, or
+        ``(None, {})`` when the clinician says there is no sequencing result.
+    """
+    st.sidebar.subheader("Genomic profile")
+    st.sidebar.caption("From *M. tuberculosis* isolate sequencing, when a culture was sequenced.")
+
+    has_genomic = st.sidebar.checkbox(
+        "Sequencing result available",
+        value=bool(prefill),
+        help=(
+            "Only about 22 % of patients have one. With this off the genomic encoder "
+            "receives its learned missing-modality token and contributes exactly zero "
+            "gate weight — it is not fed zeros."
+        ),
+    )
+    if not has_genomic or encoding is None:
+        return None, {}
+
+    prefill = prefill or {}
+    values: dict[str, object] = {}
+    for field in ("main_lineage", "sub_lineage", "spoligotype_lineage"):
+        options = [c for c in encoding.categories.get(field, []) if c != "__unknown"]
+        if not options:
+            continue
+        default = str(prefill.get(field, "")) if prefill.get(field) is not None else ""
+        index = options.index(default) if default in options else 0
+        values[field] = st.sidebar.selectbox(
+            field.replace("_", " ").title(), options, index=index,
+            help="Lineage correlates with resistance propensity without encoding the outcome.",
+        )
+
+    median = float(encoding.medians.get("num_other_variants", 37.0))
+    raw_variants = prefill.get("num_other_variants")
+    default_variants = int(raw_variants) if pd.notna(raw_variants) else int(median)
+    values["num_other_variants"] = st.sidebar.number_input(
+        "Other variants (count)", min_value=0, max_value=5000,
+        value=default_variants, step=1,
+        help=f"Non-resistance-conferring variants. Corpus median {median:.0f}.",
     )
 
-    available = find_checkpoints(_ROOT / "results")
-    chosen: str | None = None
-    if available:
-        st.sidebar.header("Model")
-        picked = st.sidebar.selectbox(
-            "Trained checkpoint",
-            options=list(range(len(available))),
-            format_func=lambda i: describe_checkpoint(available[i]),
-            index=0,
-            help=(
-                "AUC is on data the model never saw. A within-source run was trained and "
-                "tested inside one hospital, where the collection cannot hint at the label; "
-                "a cross-site run was tested on an entirely unseen hospital."
-            ),
-        )
-        chosen = str(available[picked]["path"])
+    vector, _ = encode_genomic(pd.DataFrame([values]), encoding)
+    return np.asarray(vector, dtype=np.float32), values
 
-    model, device, status, encoding = load_model(chosen)
-    if status.startswith("NO TRAINED"):
-        st.error(
-            "⚠ " + status + ". The pipeline below runs end to end, but the numbers are from "
-            "randomly initialised weights. Train a model first."
-        )
-    else:
-        st.success(status + f" · running on `{device}`")
-        regime = available[picked]["regime"] if available else ""
-        if regime == "within-source":
-            st.warning(
-                "This checkpoint was trained and tested **inside one hospital**. It is the "
-                "most accurate model here (AUC 0.92) precisely because the collection could "
-                "not hint at the label — but for the same reason it has never seen another "
-                "institution's equipment, and it scores confirmed TB cases from TB Portals "
-                "as negative. For a film from a different source, pick a cross-site "
-                "checkpoint instead."
-            )
 
-    clinical_vec, clinical_raw = sidebar_clinical(encoding)
-    st.sidebar.divider()
-    role = st.sidebar.radio("View as", ["Doctor", "Patient", "Both"], index=2)
+def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | None) -> None:
+    """Render both heads, the gates and the explanations for one patient.
 
-    upload = st.file_uploader("Chest X-ray (DICOM, PNG or JPEG)", type=["dcm", "dicom", "png", "jpg", "jpeg", ""])
-
-    if upload is None:
-        st.info("Upload a chest X-ray to begin. Clinical details are set in the sidebar.")
-        st.subheader("How this works")
-        st.markdown(
-            """
-            1. **Image-quality gate** — brightness, contrast, sharpness and noise are
-               scored before any prediction. A poor image is rejected and
-               re-acquisition requested, rather than producing an unreliable result.
-            2. **Per-modality encoders** — whichever modalities are present are encoded
-               to a shared 128-dimensional space.
-            3. **Missing-modality-aware fusion** — a gating network weights each
-               modality per patient; absent ones receive exactly zero weight.
-            4. **Two heads** — TB screening from imaging and clinical data; drug
-               resistance additionally from genomics.
-            5. **Role-adaptive explanation** — the same evidence, worded for a
-               clinician or for a patient.
-            """
-        )
-        return
-
-    tmp = _ROOT / "data" / "interim" / "_upload"
-    tmp.mkdir(parents=True, exist_ok=True)
-    path = tmp / (upload.name or "upload.dcm")
-    path.write_bytes(upload.getbuffer())
-
-    try:
-        loaded = load_cxr(path)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"Could not read that file: {exc}")
-        return
-
-    report = assess(loaded.pixels)
-    image = preprocess(loaded.pixels)
-
-    left, right = st.columns([1, 1])
-    with left:
-        st.subheader("Image")
-        st.image(image, caption=f"{loaded.modality or 'image'} · {loaded.photometric or 'n/a'}", clamp=True)
-    with right:
-        st.subheader("Quality gate")
-        badge = {"accept": "✅ Accepted", "flag": "⚠ Flagged", "reject": "⛔ Rejected"}[report.verdict.value]
-        st.markdown(f"### {badge}")
-        c1, c2 = st.columns(2)
-        c1.metric("Brightness", f"{report.brightness:.3f}")
-        c1.metric("Sharpness", f"{report.sharpness:.3f}")
-        c1.metric("Clipped highlights", f"{report.saturation:.1%}")
-        c2.metric("Contrast", f"{report.contrast:.3f}")
-        c2.metric("Noise", f"{report.noise:.4f}")
-        for reason in report.reasons:
-            st.write("• " + reason)
-
-    if report.verdict.value == "reject":
-        st.error(
-            "This image was rejected by the quality gate. A prediction is deliberately "
-            "**not** produced — please re-acquire the image."
-        )
-        return
-
-    st.divider()
-    with st.spinner("Running multimodal screening…"):
-        cxr_t = torch.from_numpy(image).unsqueeze(0).unsqueeze(0).to(device)
-        clin_t = torch.from_numpy(clinical_vec).unsqueeze(0).to(device)
-        background = torch.zeros(16, clinical_vec.shape[0], device=device)
-        names = list(encoding.columns) if encoding is not None else [
-            f"clinical_{i}" for i in range(clinical_vec.shape[0])
-        ]
-        evidence = collect_evidence(
-            model, cxr=cxr_t, clinical=clin_t, feature_names=names, background=background,
-            quality=report.verdict.value, quality_reasons=report.reasons, mc_passes=20,
-        )
-
+    Args:
+        evidence: Output of ``collect_evidence``.
+        role: Doctor / Patient / Both.
+        cxr_image: The 224x224 array that was scored, for the Grad-CAM overlay.
+        ct_volume: The CT cube, or ``None``.
+        truth: Optional ground truth to display, for demonstration cases.
+    """
     doctor = explain_for_doctor(evidence)
     patient = explain_for_patient(evidence)
 
     if role in ("Doctor", "Both"):
         st.subheader("Clinician view")
-        a, b, c = st.columns(3)
-        a.metric("TB probability", f"{evidence.tb_prob:.1%}")
-        b.metric("Uncertainty (MC-dropout)", f"{evidence.tb_uncertainty:.3f}")
-        c.metric("Risk band", evidence.risk_band)
+        left, right = st.columns(2)
+        with left:
+            st.markdown("#### Tuberculosis")
+            a, b = st.columns(2)
+            a.metric("TB probability", f"{evidence.tb_prob:.1%}")
+            b.metric("Uncertainty", f"{evidence.tb_uncertainty:.3f}")
+            st.caption("Read from imaging only — CXR and CT (docs/02 §2.2).")
+            if evidence.gate:
+                st.bar_chart(evidence.gate)
+                spread = max(evidence.gate.values()) - min(evidence.gate.values())
+                if len(evidence.gate) > 1 and spread < 0.05:
+                    st.caption(
+                        "⚠ Near-uniform, and expected rather than a glitch: only 2.3 % of "
+                        "patients have a CT, so this gate rarely saw a both-present case in "
+                        "training. The masking is still exact — with CT absent it returns "
+                        "[1.0, 0.0]. docs/04 §4.1b."
+                    )
+        with right:
+            st.markdown("#### Drug resistance")
+            if evidence.resistance_prob is None:
+                st.info(
+                    "No resistance estimate. This head needs clinical or genomic input; "
+                    "add a sequencing result in the sidebar to enable it."
+                )
+            else:
+                st.metric("Probability MDR/XDR", f"{evidence.resistance_prob:.1%}")
+                st.caption("Reads all four modalities.")
+                if evidence.resistance_gate:
+                    st.bar_chart(evidence.resistance_gate)
 
-        st.write("**Modality contributions**")
-        st.bar_chart(doctor["modality_contributions"])
-
-        if evidence.cxr_cam is not None:
-            st.write("**Grad-CAM — regions driving the prediction**")
-            st.image(overlay_cam(image, evidence.cxr_cam), clamp=True)
-            st.caption(
-                "Check that attention falls on lung fields. Attention on borders or "
-                "burned-in text indicates the model is keying on acquisition artefacts."
+        if truth:
+            st.success(
+                f"**Reference labels for this demonstration case** — TB: {truth.get('tb')} · "
+                f"Resistance: {truth.get('resistance')} · split: {truth.get('split')}"
             )
 
-        if doctor["resistance"]:
-            st.write("**Drug resistance**")
-            st.info(doctor["resistance"]["interpretation"])
+        images, captions = [], []
+        if cxr_image is not None:
+            if evidence.cxr_cam is not None:
+                images.append(overlay_cam(cxr_image, evidence.cxr_cam))
+                captions.append("CXR · Grad-CAM (check attention is on lung fields)")
+            else:
+                images.append(np.clip(cxr_image, 0, 1))
+                captions.append("CXR")
+        if ct_volume is not None:
+            picks = [i for i, _ in (evidence.ct_slices or [])][:2]
+            if not picks:
+                picks = [ct_volume.shape[0] // 2]
+            for i in picks:
+                images.append(np.clip(ct_volume[i], 0, 1))
+                captions.append(f"CT · salient slice {i}")
+        if images:
+            st.image(images, caption=captions, clamp=True, width=260)
 
         if doctor["resistance_drivers"]:
-            st.write("**Clinical drivers of the resistance estimate**")
-            st.dataframe(doctor["resistance_drivers"], use_container_width=True)
-            st.caption(
-                "These attributions explain the drug-resistance estimate above, "
-                "not the TB probability. The TB head reads imaging only, so "
-                "clinical features move its output by exactly 0.0 (docs/02 §2.2)."
-            )
-
+            with st.expander("Clinical drivers of the resistance estimate"):
+                st.dataframe(doctor["resistance_drivers"], use_container_width=True)
+                st.caption(
+                    "These explain the resistance estimate, not the TB probability — "
+                    "the TB head cannot read clinical features at all."
+                )
         for caveat in doctor["caveats"]:
             st.warning(caveat)
 
     if role in ("Patient", "Both"):
         st.subheader("Patient view")
         st.markdown(f"### {patient['summary']}")
-        st.write(patient["what_this_means"])
-        st.success("**What to do next** — " + patient["next_step"])
-        if patient["what_we_looked_at"]:
-            st.write("We looked at: " + ", ".join(patient["what_we_looked_at"]) + ".")
-        for note in patient["important"]:
-            st.info(note)
+        st.write(patient.get("next_step", ""))
+        st.caption(
+            "Deliberately no probability. A calibrated number a layperson cannot "
+            "contextualise is not informative, it is alarming."
+        )
 
-    with st.expander("Case summary (clinical inputs)"):
-        st.json(clinical_raw)
+
+def main() -> None:
+    """Render the portal: one page that adapts to whatever data is supplied."""
+    st.set_page_config(page_title="TB Screening Portal", layout="wide")
+    st.title("Tuberculosis Screening Portal")
+    st.caption(
+        "Heterogeneous multimodal federated learning · chest X-ray, CT, clinical and "
+        "genomic data · explainable and resource-aware"
+    )
+
+    from app.multimodal_case import load_ct_upload, pick_model
+
+    # ---------------- sidebar: demo prefill, then patient data -------------- #
+    demo = demo_case_options()
+    prefill: dict = {}
+    truth: dict | None = None
+    if demo is not None and len(demo):
+        st.sidebar.header("Demonstration")
+        labels = ["— enter data manually —"] + [
+            f"{r.case} ({r.true_resistance})" for r in demo.itertuples()
+        ]
+        choice = st.sidebar.selectbox(
+            "Pre-fill from a reference case", list(range(len(labels))),
+            format_func=lambda i: labels[i], index=0,
+            help="Fills the clinical and genomic fields with a real patient's values. "
+                 "Upload that case's CXR and CT files from demo_cases/ to match.",
+        )
+        if choice > 0:
+            row = demo.iloc[choice - 1]
+            prefill = row.to_dict()
+            truth = {
+                "tb": "TB" if int(row.true_tb) == 1 else "non-TB",
+                "resistance": str(row.true_resistance),
+                "split": str(row.get("split", "unknown")),
+            }
+            st.sidebar.success(
+                f"Upload **{row.cxr_file}** and **{row.ct_file}** from `demo_cases/`."
+            )
+        st.sidebar.divider()
+
+    role = st.sidebar.radio("View as", ["Doctor", "Patient", "Both"], index=2)
+    st.sidebar.divider()
+
+    # ---------------- model: chosen automatically --------------------------- #
+    available = find_checkpoints(_ROOT / "results")
+    if not available:
+        st.error("No trained checkpoint found under `results/`. Train a model first.")
+        return
+
+    # A genomic profile constrains which checkpoints can serve this patient, so
+    # the schema is read before the sidebar is drawn.
+    probe_encoding = None
+    probe_clinical = None
+    for entry in available:
+        run_dir = Path(entry["path"]).parent
+        candidate = run_dir / "genomic_encoding.json"
+        if candidate.is_file():
+            enc = load_encoding(candidate)
+            if len(enc.columns) >= 10:
+                probe_encoding = enc
+                clinical_json = run_dir / "clinical_encoding.json"
+                if clinical_json.is_file():
+                    probe_clinical = load_encoding(clinical_json)
+                break
+    if probe_clinical is None:
+        for entry in available:
+            clinical_json = Path(entry["path"]).parent / "clinical_encoding.json"
+            if clinical_json.is_file():
+                probe_clinical = load_encoding(clinical_json)
+                break
+
+    clinical_vec, clinical_raw, clinical_row = sidebar_clinical(probe_clinical, prefill or None)
+    genomic_vec, genomic_raw = sidebar_genomic(probe_encoding, prefill or None)
+
+    index, reason = pick_model(
+        available, needs_genomic=genomic_vec is not None,
+        genomic_width=len(probe_encoding.columns) if probe_encoding is not None else 24,
+    )
+    entry = available[index]
+    model, device, status, encoding = load_model(str(entry["path"]))
+
+    with st.expander(f"Model: **{entry['label']}** · AUC {entry['auc']:.3f} — chosen automatically", expanded=False):
+        st.write(reason)
+        st.caption(
+            "A within-source model is the most accurate (AUC 0.918) but its collection has "
+            "no sequenced patients, so it cannot serve a patient with genomic data. A "
+            "cross-site model scores lower yet carries the full genomic schema. The portal "
+            "picks on that basis rather than asking you to."
+        )
+        if status.startswith("NO TRAINED"):
+            st.error(status)
+
+    # Re-encode against the chosen checkpoint's own schema: the sidebar was
+    # drawn before the model was picked, and the two schemas can differ in width.
+    if encoding is not None:
+        clinical_vec = np.asarray(
+            encode_clinical(clinical_row, encoding)[0], dtype=np.float32
+        ).reshape(-1)
+
+    # ---------------- inputs ------------------------------------------------ #
+    st.subheader("Patient imaging")
+    c1, c2 = st.columns(2)
+    with c1:
+        up_cxr = st.file_uploader(
+            "Chest X-ray  ·  required",
+            type=["dcm", "dicom", "png", "jpg", "jpeg", ""],
+        )
+    with c2:
+        up_ct = st.file_uploader(
+            "CT scan  ·  optional",
+            type=["npy", "nii", "gz", "mha", "mhd", "zip"],
+            help="A .npy volume from the cache, a NIfTI/MetaImage file, or a .zip of DICOM "
+                 "slices. Only 2.3 % of patients have one, so the model is built to work "
+                 "without it.",
+        )
+
+    if up_cxr is None:
+        st.info(
+            "Upload a chest X-ray to begin. Clinical details and any sequencing result are "
+            "entered in the sidebar; a CT scan is optional. The page adapts to whichever "
+            "data you provide — nothing needs to be switched on."
+        )
+        st.markdown(
+            """
+            **How a case is processed**
+
+            1. **Quality gate** — brightness, contrast, sharpness, noise and clipping are
+               scored before any prediction. A poor film is rejected and re-acquisition
+               requested rather than scored unreliably.
+            2. **Per-modality encoders** — whichever modalities are present are encoded into
+               a shared 128-dimensional space.
+            3. **Missing-modality-aware fusion** — a gate weights each modality per patient;
+               absent ones receive exactly zero weight and a learned missing token.
+            4. **Two heads** — tuberculosis from imaging; drug resistance from all four.
+            5. **Role-adaptive explanation** — the same evidence, worded for a clinician or
+               for the patient.
+            """
+        )
+        return
+
+    tmp = _ROOT / "data" / "interim" / "_upload"
+    tmp.mkdir(parents=True, exist_ok=True)
+    cxr_path = tmp / (up_cxr.name or "upload.dcm")
+    cxr_path.write_bytes(up_cxr.getbuffer())
+
+    try:
+        loaded = load_cxr(cxr_path)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"Could not read that X-ray: {exc}")
+        return
+
+    report = assess(loaded.pixels)
+    image = preprocess(loaded.pixels)
+
+    ct_volume = None
+    if up_ct is not None:
+        ct_path = tmp / (up_ct.name or "upload.npy")
+        ct_path.write_bytes(up_ct.getbuffer())
+        try:
+            ct_volume = load_ct_upload(ct_path)
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"CT not used — {exc}")
+
+    # ---------------- quality gate ------------------------------------------ #
+    left, right = st.columns([1, 1])
+    with left:
+        st.image(image, caption=f"{loaded.modality or 'image'} · {loaded.photometric or 'n/a'}",
+                 clamp=True, width=320)
+    with right:
+        badge = {"accept": "✅ Accepted", "flag": "⚠ Flagged", "reject": "⛔ Rejected"}[report.verdict.value]
+        st.markdown(f"**Image quality:** {badge}")
+        q1, q2 = st.columns(2)
+        q1.metric("Brightness", f"{report.brightness:.3f}")
+        q1.metric("Sharpness", f"{report.sharpness:.3f}")
+        q1.metric("Clipped", f"{report.saturation:.1%}")
+        q2.metric("Contrast", f"{report.contrast:.3f}")
+        q2.metric("Noise", f"{report.noise:.4f}")
+        for why in report.reasons:
+            st.write("• " + why)
+
+    if report.verdict.value == "reject":
+        st.error(
+            "Rejected by the quality gate, so a prediction is deliberately **not** "
+            "produced. Please re-acquire the image."
+        )
+        return
+
+    # ---------------- what is actually present ------------------------------ #
+    present = {
+        "cxr": True,
+        "ct": ct_volume is not None,
+        "clinical": True,
+        "genomic": genomic_vec is not None,
+    }
+    st.caption(
+        "Modalities supplied: "
+        + " · ".join(f"{'✅' if v else '—'} {k}" for k, v in present.items())
+    )
+
+    st.divider()
+    with st.spinner("Running the multimodal model…"):
+        cxr_t = torch.from_numpy(image).unsqueeze(0).unsqueeze(0).to(device)
+        ct_t = (
+            torch.from_numpy(np.asarray(ct_volume, dtype=np.float32)).unsqueeze(0).unsqueeze(0).to(device)
+            if ct_volume is not None else None
+        )
+        clin_t = torch.from_numpy(clinical_vec).reshape(1, -1).to(device)
+        gen_t = (
+            torch.from_numpy(genomic_vec).reshape(1, -1).to(device)
+            if genomic_vec is not None else None
+        )
+        mask = torch.tensor(
+            [[1.0, 1.0 if present["ct"] else 0.0, 1.0, 1.0 if present["genomic"] else 0.0]],
+            device=device,
+        )
+        names = list(encoding.columns) if encoding is not None else [
+            f"clinical_{i}" for i in range(clin_t.shape[1])
+        ]
+        evidence = collect_evidence(
+            model, cxr=cxr_t, ct=ct_t, clinical=clin_t, genomic=gen_t, mask=mask,
+            feature_names=names,
+            background=torch.zeros(16, clin_t.shape[1], device=device),
+            quality=report.verdict.value, quality_reasons=report.reasons, mc_passes=20,
+        )
+
+    _render_results(evidence, role, image, ct_volume, truth)
 
 
 if __name__ == "__main__":

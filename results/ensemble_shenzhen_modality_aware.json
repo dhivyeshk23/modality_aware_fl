@@ -1,0 +1,24 @@
+{
+  "test_source": "shenzhen",
+  "checkpoint": "federated_modality_aware.pt",
+  "runs": [
+    {
+      "run": "gen_shenzhen",
+      "genomic_dim": 24,
+      "auc": 0.7060144609991235
+    },
+    {
+      "run": "genseed1337_shenzhen",
+      "genomic_dim": 24,
+      "auc": 0.7486853637160384
+    },
+    {
+      "run": "aug2_shenzhen",
+      "genomic_dim": 1,
+      "auc": 0.7247571574642127
+    }
+  ],
+  "mean_auc": 0.7264856607264581,
+  "best_auc": 0.7486853637160384,
+  "ensemble_auc": 0.7261083114227286
+}

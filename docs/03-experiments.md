@@ -474,6 +474,46 @@ intensity and texture, not field of view. `crop_thorax` is retained with
 **The `outlier` column is not image-quality ground truth.** Every gate metric
 predicts it at chance (AUC 0.395–0.562 over 1,866 images). See §1.3.
 
+**Ensembling several runs does not help, and the reason matters more than the
+result.** On fold B a single method's test AUC swings 0.110 on seed alone, so
+averaging three runs' probabilities looked like the cheapest available gain.
+Measured (`scripts/ensemble.py`, modality-aware checkpoints from
+`gen_shenzhen`, `genseed1337_shenzhen` and `aug2_shenzhen`):
+
+| | test AUC |
+|---|---:|
+| mean of the three individual runs | 0.7265 |
+| best single run | 0.7487 |
+| **ensemble of all three** | **0.7261** |
+
+No gain over the average run (−0.0004) and 0.023 *worse* than the best one.
+
+Why: an ensemble cancels **independent** error, and there is none to cancel
+here. The three runs' predicted probabilities correlate at r = 0.84–0.90, and
+their *errors* correlate at **r = 0.965–0.980**. They get the same patients
+wrong. Different seeds do not produce different models failing on different
+images; they produce the same solution, scoring the same hard cases in a
+slightly different order.
+
+**That is the useful finding.** The cross-site failure is *systematic, not
+stochastic*. The 0.110 seed-to-seed swing is a reshuffling of the same mistakes,
+not independent noise, which means no amount of variance reduction — more seeds,
+ensembling, longer training — can recover the lost 0.15 AUC. Only something
+that changes *what the model looks at* can: masking the lung fields, domain
+adaptation, or more collections with within-source negatives. It is a negative
+result that rules out a whole family of cheap fixes, which is worth more than
+the 0.02 the ensemble might have bought.
+
+**A trap this surfaced.** Ensembling the three *within-source* seeds would have
+been invalid, and not obviously so. `build_within_source_splits` re-draws the
+split from one collection, so each seed gets a different test set: seeds 42 and
+1337 share only 54 of 199 test patients, and **112 of seed 42's test patients
+sit inside seed 7's training set**. Averaging those models would be training-set
+leakage presented as an ensemble. Cross-site runs are safe because
+`build_splits` holds out an entire collection, so all seeds share one test set
+(662 of 662 identical) and no run ever saw it. `scripts/ensemble.py` only
+accepts the cross-site split for this reason.
+
 **Perceptual hashing alone cannot audit a chest X-ray corpus for duplicates.**
 At a 5-bit radius it flagged half the Montgomery test set as leaked; the true
 count is zero. Chest films are too self-similar for a 64-bit hash to separate

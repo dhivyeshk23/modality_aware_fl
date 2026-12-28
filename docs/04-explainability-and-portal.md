@@ -85,6 +85,21 @@ After the fix the same model gives genomics **0.420** and clinical 0.121,
 and the resistance AUC moves with it (§3.4). So the weight *did* respond to
 real information — it just did not distinguish real information from none.
 
+**A second, concrete instance: the TB gate is degenerate.** With both CXR and CT
+present, the trained fold-B model returns the TB gate as 0.4998 / 0.5002 and it
+does not move — across eight randomly drawn inputs the variation is in the fourth
+decimal place. The gate learned nothing about when to prefer one imaging
+modality over the other, and the reason is in the data rather than the model:
+only 221 of 9,593 patients (2.3 %) hold a CT volume, so during training the TB
+gate almost never saw a both-present case and had no contrast to learn from.
+
+What remains exact is the part that matters for missing-modality handling. With
+CT absent the gate returns precisely `[1.0, 0.0]` — the structural guarantee
+(§2.4) holds to the digit. So the mechanism is correct and the *learned*
+weighting is vacuous, and those are two different claims that must not be
+conflated. The portal says so inline whenever the gate comes back near-uniform,
+rather than leaving a presenter to be asked why it reads 50/50.
+
 **What this means for the portal.** Modality contributions are reported as what
 they are: the model's routing, not an evidence audit. The claim that a branch
 carries signal is made only where it has been tested by ablation — masking the

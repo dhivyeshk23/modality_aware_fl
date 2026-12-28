@@ -53,3 +53,7 @@ Thumbs.db
 # project depends on.
 # ---------------------------------------------------------------------------
 ReadMe*.docx
+
+# TB Portals demo cases: real patient CXR + CT volumes, under the NIAID Data
+# Use Agreement. Local demonstration only, never redistributed.
+/demo_cases/
