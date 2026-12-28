@@ -121,18 +121,19 @@ is exactly the bug in docs/02 §2.2b, so the portal refuses rather than guesses.
 | Genomic | sidebar | Tick "Sequencing result available", then pick lineage / sub-lineage / spoligotype from dropdowns of the **real fitted categories**, plus a variant count |
 
 **`demo_cases/` is the demo set: six cases, one per claimed behaviour** — TB
-positive, TB negative, drug resistant, drug sensitive, and an image the quality
-gate refuses. `REFERENCE.csv` lists each one's clinical and genomic values,
-ground truth, and the expected output. The two four-modality cases can also be
+positive, TB negative, drug resistant, drug sensitive, a CXR+CT case with no
+sequencing, and an image the quality gate refuses. `REFERENCE.csv` lists each
+one's clinical and genomic values, ground truth, and the expected output. The
+two four-modality cases can also be
 loaded from the sidebar's **"Pre-fill from a reference case"** box, which fills
 every clinical and genomic field with that patient's real values and tells you
 which two files to upload.
 
-> All five are held out from the model that scores them. The two four-modality
-> cases sit in the validation half of the Montgomery split; because TB Portals
-> as a whole is in *training* for the cross-site runs, treat them as proof that
-> all four modalities run end to end and that Head B separates — **not** as
-> generalisation evidence. That is the 0.917 within-source figure and
+> All six are held out from the model that scores them. The four-modality and
+> CXR+CT cases sit in the validation half of the Montgomery split; because TB
+> Portals as a whole is in *training* for the cross-site runs, treat them as
+> proof that all four modalities run end to end and that Head B separates —
+> **not** as generalisation evidence. That is the 0.917 within-source figure and
 > `demo_images/`. `demo_cases/` is git-ignored: the imaging is under the NIAID
 > Data Use Agreement and is not redistributable.
 
