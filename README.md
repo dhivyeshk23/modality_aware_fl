@@ -16,6 +16,7 @@ a screening portal.
 | [docs/03-experiments.md](docs/03-experiments.md) | Results, calibration, and the bias audit |
 | [docs/04-explainability-and-portal.md](docs/04-explainability-and-portal.md) | Grad-CAM, clinical attribution, role-adaptive output, the portal |
 | [DEMO.md](DEMO.md) | how to verify everything works, and how to present it |
+| [EVIDENCE.md](EVIDENCE.md) | **for reviewers** — which runs are authoritative, where every number lives, cohort statistics, and what has *not* been reproduced |
 
 If you read only one thing, read **§1.6** (source confounding) and **§3**
 (what the bias audit found). They are what qualify every number in this
@@ -162,6 +163,11 @@ thirty local epochs either way — only the synchronisation frequency changes:
 | Shenzhen | FedAvg | 0.6831 | **0.7166** | **+0.0335** |
 | Montgomery | modality-aware | 0.8166 | 0.8172 | +0.0006 |
 | Montgomery | FedAvg | 0.8306 | 0.8241 | −0.0065 |
+
+Compute is matched; **communication is not** — thirty rounds upload 10.37 GB
+per rule against 5.19 GB for fifteen, because every round costs a full model
+exchange. The trade is roughly +0.022 AUC for double the bandwidth, which for a
+*resource-aware* claim has to be stated rather than buried.
 
 **Mean +0.0217, three of four positive**, and the gain lands precisely where
 the model was weakest — the harder fold moves by +0.034 to +0.059 while the

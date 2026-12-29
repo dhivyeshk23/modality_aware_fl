@@ -224,6 +224,15 @@ It also narrows the gap to centralised training: on fold B, modality-aware
 federation goes from 0.064 AUC *behind* the centralised baseline to 0.005
 behind it, which is parity in all but name.
 
+**One caveat, and it matters for a resource-aware claim.** Compute is matched;
+**communication is not.** Thirty rounds upload 10.37 GB per rule against 5.19 GB
+for fifteen — twice the bytes on the wire, because every round costs a full
+model exchange regardless of how little local work preceded it. For a project
+whose title says *resource-aware*, that is the trade being made: roughly +0.022
+AUC for double the bandwidth. Whether it is worth paying depends on the link,
+not on the accuracy alone. Both figures are recorded as `total_upload_bytes` in
+each run's `summary.json`.
+
 Reproduce with `--rounds 30 --local-epochs 1`; the runs are `results/le1_*`.
 
 ### Federated versus centralised
