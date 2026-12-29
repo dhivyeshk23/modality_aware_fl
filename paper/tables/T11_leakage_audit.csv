@@ -1,0 +1,5 @@
+Split,Max patient overlap,Max file overlap,Confirmed duplicate images,Max cross-split correlation,Passed
+cross_montgomery,0,0,0,0.8861,True
+cross_shenzhen,0,0,0,0.8891,True
+within_montgomery,0,0,0,0.9134,True
+within_shenzhen,0,0,0,0.9192,True
