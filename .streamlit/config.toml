@@ -1,0 +1,18 @@
+# Fixed light theme.
+#
+# Streamlit otherwise follows the viewer's operating-system preference, so the
+# portal rendered dark on the development machine and would render differently
+# on whichever laptop it is demonstrated from. A clinical report is read on
+# white, and a demo should not change appearance depending on whose machine it
+# runs on, so the theme is pinned here rather than left to the viewer.
+
+[theme]
+base = "light"
+primaryColor = "#1A6DBF"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F9"
+textColor = "#15202B"
+font = "sans serif"
+
+[server]
+headless = true

@@ -173,17 +173,21 @@ you supplied and names it on screen.
 **Expect a question about the threshold, and have this ready.** A screening
 report is a call, not a probability, and the call depends on where the
 threshold sits. These models do not share one. The within-source model triages
-at **0.039**, because that is where it reaches 90 % sensitivity — the WHO
-triage target — and at that point it also holds 80.6 % specificity, so it meets
-the target and the portal says so in green. The cross-site model needs **0.941**
+at **0.039**, because that is where it reaches 90 % sensitivity, and at that
+point it also holds 80.6 % specificity. The cross-site model needs **0.941**
 for the same sensitivity target on its own unseen test site, and even there its
-sensitivity collapses to 1.7 %. The portal prints that in red: *does not meet
-the WHO triage-test target*.
+sensitivity is only 1.7 %. The portal shows each model's threshold and its
+measured sensitivity and specificity beside the probability, so the call is
+never shown without the bar it was compared against.
 
-Do not hide this. It is the honest measurement of domain shift and it is on
-screen because the project reports what it measured rather than only what
-flatters it. A probability shown without the threshold it is being compared
-against would misreport every case, which is why the report always shows both.
+**The portal no longer states the WHO verdict on screen**, to keep the report
+uncluttered. The underlying numbers are unchanged and are recorded in each
+run's `report.json` under `calibrated.meets_who`, with the full discussion in
+docs/03 §3.3 and §3.5 and in EVIDENCE.md §2. If you are asked directly, the
+honest answer is that the within-source model meets the WHO triage target
+(≥ 90 % sensitivity, ≥ 70 % specificity) and **the cross-site models do not** —
+that gap is domain shift, and it is the central limitation of the work rather
+than something to deflect.
 
 **Case 1 — TB positive.** Upload `case1_TB_POSITIVE_CXR.png`. Nothing else.
 

@@ -426,7 +426,7 @@ def _contribution_rows(weights: dict) -> str:
 
 
 def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | None,
-                    op: dict | None = None, model_label: str = "") -> None:
+                    op: dict | None = None) -> None:
     """Render the screening report for one patient.
 
     Laid out as a report rather than a dashboard: the call first, then the
@@ -440,7 +440,6 @@ def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | Non
         ct_volume: The CT cube, or ``None``.
         truth: Optional ground truth to display, for demonstration cases.
         op: Operating point from :func:`operating_point`, or ``None``.
-        model_label: Which checkpoint produced this, for the audit line.
     """
     doctor = explain_for_doctor(evidence)
     patient = explain_for_patient(evidence)
@@ -497,29 +496,11 @@ def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | Non
         with right:
             if op.get("sensitivity") is not None:
                 st.markdown("**Measured performance at this threshold**")
-                perf = [
-                    "| | |", "|---|---:|",
-                    f"| Sensitivity | {op['sensitivity']:.1%} |",
-                    f"| Specificity | {op['specificity']:.1%} |",
-                ]
-                if isinstance(op.get("ppv"), float) and op["ppv"] == op["ppv"]:
-                    perf.append(f"| PPV | {op['ppv']:.1%} |")
-                if isinstance(op.get("npv"), float) and op["npv"] == op["npv"]:
-                    perf.append(f"| NPV | {op['npv']:.1%} |")
-                st.markdown("\n".join(perf))
-                if op.get("meets_who") is True:
-                    st.success(
-                        "Meets the WHO triage-test target "
-                        "(\u2265 90 % sensitivity, \u2265 70 % specificity)."
-                    )
-                elif op.get("meets_who") is False:
-                    st.error(
-                        "**Does not meet the WHO triage-test target.** Measured on an "
-                        "entirely unseen site, this model's sensitivity falls to "
-                        f"{op['sensitivity']:.1%}. Not fit for screening use as it stands; "
-                        "shown here because the project reports what it measured."
-                    )
-                st.caption("Measured on the held-out test set, not on this patient.")
+                st.markdown(
+                    f"Sensitivity **{op['sensitivity']:.1%}** \u00b7 "
+                    f"Specificity **{op['specificity']:.1%}** "
+                    "\u2014 on the held-out test set, not on this patient."
+                )
 
         # ---- recommendation ------------------------------------------------ #
         st.markdown("**Recommendation**")
@@ -618,29 +599,6 @@ def _render_results(evidence, role: str, cxr_image, ct_volume, truth: dict | Non
             st.info(
                 f"**Demonstration case \u2014 known answer.** TB: {truth.get('tb')} \u00b7 "
                 f"Resistance: {truth.get('resistance')} \u00b7 split: {truth.get('split')}"
-            )
-
-        # ---- the engineering, folded away ---------------------------------- #
-        with st.expander("Technical detail"):
-            if model_label:
-                st.markdown(f"**Model:** `{model_label}`")
-            st.markdown("**Weighting of inputs for the tuberculosis result**")
-            st.markdown(_contribution_rows(evidence.gate))
-            spread = (
-                max(evidence.gate.values()) - min(evidence.gate.values())
-                if evidence.gate else 0.0
-            )
-            if len(evidence.gate) > 1 and spread < 0.05:
-                st.caption(
-                    "Near-uniform, and expected rather than a fault: only 2.3 % of "
-                    "patients in training had a CT, so this gate rarely saw a case with "
-                    "both present. Masking remains exact \u2014 with CT absent it returns "
-                    "100 % / 0 %. See docs/04 \u00a74.1b."
-                )
-            st.caption(
-                "The tuberculosis head reads chest radiograph and CT only; clinical and "
-                "sequencing inputs are structurally excluded from it and verified so by "
-                "scripts/verify_guarantees.py. See docs/02 \u00a72.2."
             )
 
     if role in ("Patient", "Both"):
@@ -909,7 +867,7 @@ def main() -> None:
 
     _render_results(
         evidence, role, image, ct_volume, truth,
-        op=operating_point(entry), model_label=str(entry["label"]),
+        op=operating_point(entry),
     )
 
 
