@@ -12,8 +12,10 @@ not support.
 | `RESULTS.md` | Results section source — every finding with its table reference |
 | `CLAIMS.md` | **Read before writing.** Each claim, its evidence, and the claims to avoid |
 | `tables/` | 17 tables as `.csv` and as pasteable Markdown |
+| `figures/architecture.*` | **System architecture diagram** — landscape, PNG / SVG / PDF |
 | `figures/` | Convergence, per-source and missing-modality plots |
 | `generate_tables.py` | Regenerates every table from the stored run outputs |
+| `make_architecture.py` | Regenerates the architecture diagram |
 
 See also [`../EVIDENCE.md`](../EVIDENCE.md), which records which runs are
 authoritative and what has not been independently reproduced.
@@ -62,3 +64,30 @@ Methods: T13, T14, T15, T16 (cohort and partition) → T9 (cost).
 Results: T2 (headline) → T1 (cross-site) → T3 (margins) → T4 (stability) →
 T5 (frequency) → T6 (calibration) → T7 (missing modality) → T8 (resistance).
 Validity: T10 (attention and source probe) → T11 (leakage) → T12 (quality gate).
+
+## The architecture diagram
+
+`figures/architecture.png` is a landscape figure covering the whole system in
+five stages: data sources, preprocessing and the quality gate, the federated
+layer, the model, and explanation and output. Use the **PDF or SVG** in the
+paper so it stays sharp at any column width; the PNG (6600 × 3720 at 300 dpi)
+is there for slides.
+
+Every number on it is measured — parameter counts from the model, cohort
+counts from the manifest, the schedule and the outcomes from `results/`. To
+redraw it after a change:
+
+```bash
+python paper/make_architecture.py
+```
+
+It needs only `matplotlib`. The caption it is drawn to support:
+
+> Figure 1. System architecture. Four modality encoders project into a shared
+> 128-dimensional space in which an absent modality is replaced by a learned
+> missing token. Two separate gates then pool those embeddings: the TB gate
+> reads the imaging modalities only, while the all-modality gate reads all
+> four and is conditioned on the presence mask as well as the embeddings.
+> Clinical and genomic features are structurally excluded from the TB head,
+> because genomics is recorded only for TB-positive patients and the clinical
+> fields leak through their own missingness.
