@@ -13,6 +13,80 @@ Figure to use throughout: `paper/figures/architecture.pdf`.
 
 ---
 
+# OVERVIEW SLIDE — the four-box summary
+
+Short enough to fit the boxes. A fuller version of each follows underneath, for
+use if your boxes are large or if you want the extra lines as speaker notes.
+
+## Box 1 · Algorithm / Method
+
+- **Two-head multimodal neural network** — 11,418,970 parameters
+- Four modality encoders → **shared 128-d embedding**; an absent modality is
+  replaced by a **learned missing token**
+- **Modality-aware federated aggregation** — a client's weight for a modality
+  is zero when that client lacks it
+- **Baselines:** FedAvg and centralised training
+- **Head A — TB:** imaging only (structurally enforced)
+  **Head B — drug resistance:** all four modalities
+- **XAI:** Grad-CAM · gradient × (input − baseline) · gate weights · MC-Dropout
+- **Protocol:** 10 clients, 15 rounds × 2 local epochs, site-level cross-validation
+
+*Fuller:* CXR encoder is an ImageNet-initialised ResNet-18; CT is a 3-D
+convolutional trunk; clinical and genomic are MLPs. Two independent softmax
+gates pool the embeddings — a TB gate restricted to the imaging modalities and
+an all-modality gate conditioned on both the embeddings and the presence mask.
+Both heads emit (n, 2) logits with a per-run calibrated decision threshold.
+
+## Box 2 · Dataset / Data Source
+
+- **9,593 patients across 4 collections**
+- **NIAID TB Portals** — 4,593 (CXR, CT, clinical, genomic, resistance labels)
+- **tbdb** — 4,200 CXR
+- **NLM Shenzhen** — 662  ·  **NLM Montgomery** — 138 *(both held out)*
+- **Class balance:** 5,687 TB-positive / 3,906 TB-negative
+- **Modality coverage:** CXR 100 % · clinical 56.2 % · genomic 21.9 % · CT 2.3 %
+- **Federated partition:** by country of origin — 11 countries → 10 clients
+
+*Fuller:* TB Portals is governed by a signed NIAID Data Use Agreement and is
+not redistributable, so the repository ships code and derived results only.
+Shenzhen and Montgomery are each held out in full as an unseen-site fold, and
+Shenzhen additionally provides the within-source control — one hospital, one
+scanner, both classes, so provenance carries no label information.
+
+## Box 3 · Tools / Technologies
+
+- **Python 3.11.9** · **PyTorch 2.14.1 + CUDA 13.0** · torchvision
+- **scikit-learn** — metrics, splits, source probe
+- **pydicom** + pylibjpeg / GDCM — DICOM decoding  ·  **SimpleITK** — NIfTI / CT
+- **OpenCV** — CLAHE and the image-quality estimators
+- **NumPy · pandas · matplotlib**
+- **Streamlit** — the clinical screening portal
+- **Hardware:** NVIDIA RTX 3050 Laptop, 6 GB · Windows 11
+
+*Fuller:* The federated loop is a custom sequential simulation written for this
+project rather than a Flower deployment, and Grad-CAM is implemented in-house
+against the ResNet layer4 and Conv3d targets. Both choices are deliberate and
+documented — it keeps the whole pipeline inspectable on a single GPU.
+
+## Box 4 · Evaluation Metrics
+
+- **ROC-AUC** — primary metric, both heads
+- **Sensitivity / specificity** at a validation-calibrated threshold
+- **WHO triage benchmark** — ≥ 90 % sensitivity, ≥ 70 % specificity
+- **Seed variance** — mean ± SD over three independent seeds
+- **MC-Dropout uncertainty** — SD across 20 stochastic passes
+- **Missing-modality sweep** — AUC at 0 / 25 / 50 / 80 % dropout
+- **Source-probe accuracy** vs chance — quantifies domain shift
+- **Grad-CAM border ratio** — whether attention stays on lung fields
+- **Leakage audit** — patient, file, hash and pixel-correlation overlap
+- **Quality-gate detection rate** across 21 degradation conditions
+
+*Fuller:* The last four are validity metrics rather than performance metrics.
+They exist to answer "is this number real?" rather than "is this number good?",
+and reporting them is what lets the headline AUC be taken at face value.
+
+---
+
 # PART A — RESULTS
 
 ---
