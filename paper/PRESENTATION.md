@@ -111,6 +111,8 @@ mean. This is a stable result, not one good run.
 **Title:** Receiver operating characteristic — within-source held-out test
 
 **Figure:** `paper/figures/roc_within_source.pdf` *(full slide, no bullets needed)*
+*(`roc_within_source_detailed.pdf` is the same data with the seed curves, the
+spread band and the WHO target region drawn in — use it only if asked for more.)*
 
 - **Mean AUC 0.9172 ± 0.0105** over three seeds, n = 199 held-out patients
 - Individual seeds: **0.9279 · 0.9166 · 0.9070**

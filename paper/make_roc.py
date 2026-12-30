@@ -124,6 +124,7 @@ def main() -> int:
                    "labels": np.asarray(r["labels"], dtype=int),
                    "auc": r["auc"], "threshold": r["threshold"],
                    "point": r["operating_point"]} for r in raw["runs"]]
+        plot_simple(scored)
         plot(scored)
         return 0
 
@@ -144,6 +145,7 @@ def main() -> int:
     data_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"  wrote {data_path}")
 
+    plot_simple(scored)
     plot(scored)
     return 0
 
@@ -248,6 +250,80 @@ def plot(scored: list[dict[str, object]]) -> None:
               frameon=True, facecolor="#FFFFFF", edgecolor="#D6DCE3",
               borderpad=0.7, labelspacing=0.55)
 
+    fig.tight_layout()
+    for ext, kw in (("png", {"dpi": 300}), ("svg", {}), ("pdf", {})):
+        path = OUT / f"roc_within_source_detailed.{ext}"
+        fig.savefig(path, facecolor="#FFFFFF", **kw)
+        print(f"  wrote {path}")
+    plt.close(fig)
+
+
+def plot_simple(scored: list[dict[str, object]]) -> None:
+    """Draw the plain ROC figure: one curve, chance line, AUC in the legend.
+
+    This is the version for the slide and the paper. The annotated variant in
+    :func:`plot` carries the seed curves, the spread band and the target
+    region, which is more than a results slide needs.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib import font_manager
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import roc_curve
+
+    have = {f.name for f in font_manager.fontManager.ttflist}
+    plt.rcParams["font.family"] = [f for f in ("DejaVu Sans", "Segoe UI", "Arial")
+                                   if f in have] or ["sans-serif"]
+
+    INK, MUTE, LINE = "#16202B", "#6B7A88", "#1A6DBF"
+
+    grid = np.linspace(0.0, 1.0, 501)
+    tprs = []
+    for s in scored:
+        fpr, tpr, _ = roc_curve(s["labels"], s["probs"])
+        t = np.interp(grid, fpr, tpr)
+        t[0] = 0.0
+        tprs.append(t)
+    mean_tpr = np.mean(tprs, axis=0)
+    aucs = np.array([s["auc"] for s in scored], dtype=float)
+
+    fig, ax = plt.subplots(figsize=(7.0, 6.2))
+    fig.patch.set_facecolor("#FFFFFF")
+    ax.set_facecolor("#FFFFFF")
+
+    ax.plot([0, 1], [0, 1], color=MUTE, lw=1.2, ls=(0, (5, 4)), zorder=2,
+            label="Chance (AUC = 0.500)")
+    ax.plot(grid, mean_tpr, color=LINE, lw=2.4, zorder=3,
+            label=f"ROC (AUC = {aucs.mean():.3f} ± {aucs.std(ddof=1):.3f})")
+
+    sens = float(np.mean([s["point"]["sensitivity"] for s in scored]))
+    spec = float(np.mean([s["point"]["specificity"] for s in scored]))
+    ax.plot([1 - spec], [sens], marker="o", markersize=7, color=LINE,
+            markerfacecolor="#FFFFFF", markeredgewidth=1.8, zorder=4,
+            linestyle="none",
+            label=f"Operating point (sens. {sens:.2f}, spec. {spec:.2f})")
+
+    ax.set_xlim(-0.02, 1.02)
+    ax.set_ylim(-0.02, 1.02)
+    ax.set_xlabel("False positive rate  (1 − specificity)", fontsize=11.5,
+                  color=INK, labelpad=8)
+    ax.set_ylabel("True positive rate  (sensitivity)", fontsize=11.5,
+                  color=INK, labelpad=8)
+    ax.set_title("ROC — tuberculosis detection", fontsize=13.5,
+                 fontweight="bold", color=INK, pad=24)
+    ax.text(0.5, 1.018, f"Within-source held-out test  ·  n = "
+            f"{len(scored[0]['labels'])} patients  ·  mean of 3 seeds",
+            transform=ax.transAxes, ha="center", va="bottom", fontsize=9.4,
+            color=MUTE)
+    ax.grid(True, color="#E6EAEF", lw=0.8, zorder=0)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#C6CFD8")
+    ax.tick_params(colors=MUTE, labelsize=10)
+    ax.legend(loc="lower right", fontsize=10, frameon=True,
+              facecolor="#FFFFFF", edgecolor="#D6DCE3", borderpad=0.6)
     fig.tight_layout()
     for ext, kw in (("png", {"dpi": 300}), ("svg", {}), ("pdf", {})):
         path = OUT / f"roc_within_source.{ext}"

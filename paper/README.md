@@ -14,7 +14,9 @@ not support.
 | `PRESENTATION.md` | Slide-ready Results / Discussion / Conclusion / Future Work, plus Q&A prep |
 | `tables/` | 17 tables as `.csv` and as pasteable Markdown |
 | `figures/architecture.*` | **System architecture diagram** — landscape, PNG / SVG / PDF |
-| `figures/roc_within_source.*` | **Headline ROC curve**, three seeds, with the scores it was drawn from |
+| `figures/roc_within_source.*` | **Headline ROC curve** — plain, for the slide and the paper |
+| `figures/roc_within_source_detailed.*` | Same data, annotated: seed curves, ± 1 SD band, WHO target region |
+| `figures/roc_within_source.json` | The per-patient scores both curves are drawn from |
 | `figures/` | Convergence, per-source and missing-modality plots |
 | `generate_tables.py` | Regenerates every table from the stored run outputs |
 | `make_architecture.py` | Regenerates the architecture diagram |
@@ -98,8 +100,11 @@ It needs only `matplotlib`. The caption it is drawn to support:
 ## The ROC curve
 
 `figures/roc_within_source.png` is the headline figure: the within-source
-held-out test ROC across three seeds, with the mean curve, a ± 1 SD band, the
-per-seed and mean operating points, and the WHO triage-test target region.
+held-out test ROC, mean of three seeds, with the chance diagonal, the AUC in
+the legend and the operating point marked. `roc_within_source_detailed.png` is
+the same data with the individual seed curves, a ± 1 SD band and the WHO
+triage-test target region drawn in — more than a results slide needs, but
+useful if a reviewer asks about seed spread.
 
 No per-patient score was stored with the runs, so the curve cannot be drawn
 from `results/` alone. `make_roc.py` reloads each checkpoint, rebuilds that
