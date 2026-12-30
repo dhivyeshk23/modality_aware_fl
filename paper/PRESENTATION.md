@@ -106,6 +106,27 @@ mean. This is a stable result, not one good run.
 
 ---
 
+## Slide A1b · The ROC curve
+
+**Title:** Receiver operating characteristic — within-source held-out test
+
+**Figure:** `paper/figures/roc_within_source.pdf` *(full slide, no bullets needed)*
+
+- **Mean AUC 0.9172 ± 0.0105** over three seeds, n = 199 held-out patients
+- Individual seeds: **0.9279 · 0.9166 · 0.9070**
+- Mean operating point **sensitivity 0.917 · specificity 0.721** — inside the
+  WHO triage-test target region
+- The shaded band is ± 1 SD across seeds; the curve sits far above chance
+  across the entire range
+
+**Say:** The curve rises almost vertically — at a 5 % false-positive rate it is
+already catching around two thirds of cases. The three seed curves lie almost
+on top of each other, which is the visual form of that ± 0.0105. Every point on
+this figure was recomputed from the saved checkpoints, and each seed's AUC was
+checked against the stored results before the curve was drawn.
+
+---
+
 ## Slide A2 · The central finding
 
 **Title:** Federated training matches centralised training

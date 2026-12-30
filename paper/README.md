@@ -14,9 +14,11 @@ not support.
 | `PRESENTATION.md` | Slide-ready Results / Discussion / Conclusion / Future Work, plus Q&A prep |
 | `tables/` | 17 tables as `.csv` and as pasteable Markdown |
 | `figures/architecture.*` | **System architecture diagram** — landscape, PNG / SVG / PDF |
+| `figures/roc_within_source.*` | **Headline ROC curve**, three seeds, with the scores it was drawn from |
 | `figures/` | Convergence, per-source and missing-modality plots |
 | `generate_tables.py` | Regenerates every table from the stored run outputs |
 | `make_architecture.py` | Regenerates the architecture diagram |
+| `make_roc.py` | Re-scores the checkpoints and redraws the ROC curve |
 
 See also [`../EVIDENCE.md`](../EVIDENCE.md), which records which runs are
 authoritative and what has not been independently reproduced.
@@ -92,3 +94,32 @@ It needs only `matplotlib`. The caption it is drawn to support:
 > Clinical and genomic features are structurally excluded from the TB head,
 > because genomics is recorded only for TB-positive patients and the clinical
 > fields leak through their own missingness.
+
+## The ROC curve
+
+`figures/roc_within_source.png` is the headline figure: the within-source
+held-out test ROC across three seeds, with the mean curve, a ± 1 SD band, the
+per-seed and mean operating points, and the WHO triage-test target region.
+
+No per-patient score was stored with the runs, so the curve cannot be drawn
+from `results/` alone. `make_roc.py` reloads each checkpoint, rebuilds that
+run's split from its recorded seed, and re-scores the held-out patients. **Each
+recomputed AUC is checked against the `test.tb_auc` already in that run's
+`summary.json`, and a mismatch beyond 1e-6 aborts instead of plotting** — the
+figure cannot silently disagree with the tables.
+
+```bash
+python paper/make_roc.py            # re-score from the checkpoints (needs the data)
+python paper/make_roc.py --replot   # redraw from the cached scores
+```
+
+The scores themselves are cached in `figures/roc_within_source.json`, so the
+curve can be redrawn, or a different one plotted, without the dataset. Draft
+caption:
+
+> Figure 2. Receiver operating characteristic for tuberculosis detection on the
+> within-source held-out test set (n = 199), across three independent seeds.
+> The bold curve is the mean and the shaded band ± 1 SD. Mean AUC 0.9172 ±
+> 0.0105. Circles mark each seed's operating point at a threshold chosen on its
+> own validation split for 90 % sensitivity and applied unchanged to test; the
+> star marks their mean, at 0.917 sensitivity and 0.721 specificity.
