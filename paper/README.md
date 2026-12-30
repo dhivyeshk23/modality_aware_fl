@@ -11,6 +11,7 @@ not support.
 | `METHODS.md` | Methods section source — architecture, data, training, aggregation equations |
 | `RESULTS.md` | Results section source — every finding with its table reference |
 | `CLAIMS.md` | **Read before writing.** Each claim, its evidence, and the claims to avoid |
+| `PRESENTATION.md` | Slide-ready Results / Discussion / Conclusion / Future Work, plus Q&A prep |
 | `tables/` | 17 tables as `.csv` and as pasteable Markdown |
 | `figures/architecture.*` | **System architecture diagram** — landscape, PNG / SVG / PDF |
 | `figures/` | Convergence, per-source and missing-modality plots |
